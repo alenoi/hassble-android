@@ -22,7 +22,7 @@ Line numbers are for the P4 state. P3 adds no hook in an upstream file: it works
 | `app/src/main/AndroidManifest.xml` | 48 | `android:label="@string/app_name"` (was a fixed text) |
 | `app/src/main/AndroidManifest.xml` | 36, 73 | P2: permission `FOREGROUND_SERVICE_LOCATION`, service type `connectedDevice\|location` |
 | `app/src/main/res/values/strings.xml`, `values-ko/strings.xml` | 3 | `app_name` is "HA Rapid BLE" |
-| `.github/workflows/pr-checks.yml` | 3, end | No branch filter. Step "Upload Debug APK" (artifact `ha-rapid-ble-debug-apk`) |
+| `.github/workflows/pr-checks.yml` | 3, end | No branch filter. Step "Install Fixed Debug Keystore" (secret `DEBUG_KEYSTORE_B64`). Step "Upload Debug APK" (artifact `ha-rapid-ble-debug-apk`) |
 | `config/Config.kt` | 16 | `GatewayConfig.ext: ExtConfig` (the strict YAML parser needs a real field) |
 | `config/Config.kt` | 105 | Five new optional keys in `ObdConfig` |
 | `service/BleGatewayService.kt` | 92 | Field `ext = ExtHost(this, scope, ::addLocationForegroundType)` |

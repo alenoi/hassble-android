@@ -75,6 +75,15 @@ jobs:
       - name: Grant Execute Permission for Gradlew
         run: chmod +x gradlew
 
+      # Fork: sign debug APKs with one fixed key, so a new APK updates the installed app.
+      - name: Install Fixed Debug Keystore
+        env:
+          DEBUG_KEYSTORE_B64: ${{ secrets.DEBUG_KEYSTORE_B64 }}
+        run: |
+          if [ -z "$DEBUG_KEYSTORE_B64" ]; then echo "::error::DEBUG_KEYSTORE_B64 secret missing"; exit 1; fi
+          mkdir -p ~/.android
+          echo "$DEBUG_KEYSTORE_B64" | base64 -d > ~/.android/debug.keystore
+
       - name: Assemble Debug APK
         run: ./gradlew assembleDebug
 
