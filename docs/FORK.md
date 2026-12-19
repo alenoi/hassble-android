@@ -14,7 +14,7 @@ Decision of the project owner (changed in P0 after the first PR push).
 
 ## Hook points into upstream files
 
-Line numbers are for the P2 state. The `FORK` comment is the stable marker.
+Line numbers are for the P2 state. P3 adds no hook in an upstream file: it works through `ExtHost`. The `FORK` comment is the stable marker.
 
 | File | Line | Hook |
 |---|---|---|
@@ -65,6 +65,11 @@ All keys are optional. A config without them behaves like upstream.
 | `ext.trip.keep_files` | `50` | Number of newest trips that stay on the phone. Minimum 1 |
 | `ext.trip.stop_grace` | `30s` | Time the OBD link may stay down before the trip ends |
 | `ext.trip.obd_keys` | speed, rpm, throttle, load, map | Sensor key in the YAML for each OBD column of the CSV |
+| `ext.sensors.enabled` | `false` | Record motion sensors and score road roughness. Runs only during a trip, so `ext.trip.enabled` must be on |
+| `ext.sensors.rate_hz` | `50` | Sample rate of the motion sensors. Range 5 to 100 |
+| `ext.sensors.segment_m` | `100` | Length of one road segment in metres |
+| `ext.sensors.min_speed_kmh` | `15` | Segments slower than this are skipped |
+| `ext.sensors.speed_exponent` | `1.0` | Score is `rms / speed^k` (speed in m/s) |
 
 HA publishing has its own limit: the default `publish.min_interval` is 10 s. Set a lower value on the device to see fast sensors in HA.
 
@@ -89,6 +94,25 @@ The live log gets one `obd throughput:` line at each interval in which polls ran
 - Trip data (positions, file content) never goes to the log. Only start, stop and row count do.
   Keep the files out of any repository.
 
+## Road roughness (P3)
+
+- With `ext.sensors.enabled`, the trip also starts the motion sensors (accelerometer, linear acceleration,
+  gravity, rotation vector) on their own thread. The sensor hardware batches the events (200 ms).
+- `imu_<trip>.csv`: `t_ms`, raw `ax,ay,az`, `lax,lay,laz`, `gx,gy,gz`, and `az_world`.
+  `az_world` is the vertical acceleration in m/s2 (gravity included), found with the rotation vector.
+  It does not depend on how the phone lies.
+  Rows start after the first rotation vector event.
+- The estimator filters `az_world` with a high-pass at 0.5 Hz and a low-pass at 20 Hz (two stages).
+  It cuts the trip into segments of `segment_m` metres from the GPS fixes.
+  A GPS gap longer than 5 s restarts the segment.
+- `segments_<trip>.csv`: `t_start_ms,t_end_ms,lat,lon,len_m,speed_mps,rms,peak_g,rough_idx`.
+  `rough_idx = rms / speed^k`. `peak_g` is the largest filtered value in g.
+- HA gets the sensor `<car_id>_rough_idx` (state class `measurement`) with the value of the last segment.
+  The position of the segment never goes to HA through this entity.
+- Both files rotate with their trip (`keep_files`). Sensor values never go to the log.
+- Limits: the phone must stay fixed in the car, not in a hand. The first segment of a trip includes the filter warm-up.
+  The score has no unit. Compare it only between trips with the same phone and the same mount.
+
 ## Sample
 
 ```yaml
@@ -99,6 +123,8 @@ ext:
   trip:
     enabled: true
     car_id: rapid
+  sensors:
+    enabled: true
 devices:
   - id: rapid
     name: "Rapid"

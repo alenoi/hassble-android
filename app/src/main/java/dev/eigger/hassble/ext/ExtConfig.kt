@@ -11,6 +11,7 @@ import kotlinx.serialization.Serializable
 data class ExtConfig(
     val obd: ExtObdConfig = ExtObdConfig(),
     val trip: ExtTripConfig = ExtTripConfig(),
+    val sensors: ExtSensorsConfig = ExtSensorsConfig(),
 )
 
 /** OBD throughput diagnostics (ext/obd/ObdMetrics.kt). */
@@ -51,3 +52,20 @@ data class ExtTripConfig(
         )
     }
 }
+
+/**
+ * Motion sensors and road roughness (ext/sensors). Off by default.
+ * Runs only while a trip runs, so `ext.trip.enabled` must be on too.
+ */
+@Serializable
+data class ExtSensorsConfig(
+    val enabled: Boolean = false,
+    /** Sample rate of the motion sensors in Hz. Range 5 to 100. */
+    @SerialName("rate_hz") val rateHz: Int = 50,
+    /** Length of one road segment in metres. */
+    @SerialName("segment_m") val segmentM: Double = 100.0,
+    /** Segments slower than this are skipped. */
+    @SerialName("min_speed_kmh") val minSpeedKmh: Double = 15.0,
+    /** Score = rms / speed^k, with speed in m/s. */
+    @SerialName("speed_exponent") val speedExponent: Double = 1.0,
+)

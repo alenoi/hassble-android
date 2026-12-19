@@ -7,6 +7,7 @@ import dev.eigger.hassble.config.GatewayConfig
 import dev.eigger.hassble.config.Source
 import dev.eigger.hassble.config.parseDurationMs
 import dev.eigger.hassble.ext.ExtTripConfig
+import dev.eigger.hassble.ext.sensors.SensorsController
 import dev.eigger.hassble.net.ConnectionState
 import dev.eigger.hassble.net.DeviceRef
 import dev.eigger.hassble.net.EntityMsg
@@ -25,6 +26,8 @@ class TripController(
     private val scope: CoroutineScope,
     /** Asks the service to add the location type to its foreground service. */
     private val addLocationType: () -> Unit,
+    /** Motion sensors of the trip (ext/sensors). Started and stopped with the trip. */
+    private val sensors: SensorsController,
 ) {
     private var cfg = ExtTripConfig()
     private var tripDevices: Set<String> = emptySet()
@@ -97,11 +100,17 @@ class TripController(
     private fun beginTrip() {
         addLocationType()
         val latest = ObdLatest(cfg.obdKeys)
-        val r = TripRecorder(context, latest, cfg.keepFiles, ::publish)
+        val r = TripRecorder(context, latest, cfg.keepFiles) { fix ->
+            publish(fix)
+            sensors.onFix(fix)
+        }
         if (r.start()) {
             obd = latest
             recorder = r
             lastPublishMs = 0L
+            val dir = r.tripDir
+            val id = r.tripId
+            if (dir != null && id != null) sensors.start(dir, id)
         }
     }
 
@@ -109,6 +118,7 @@ class TripController(
         val r = recorder ?: return
         recorder = null
         obd = null
+        sensors.stop()
         r.stop()
         clearTracker()
     }
