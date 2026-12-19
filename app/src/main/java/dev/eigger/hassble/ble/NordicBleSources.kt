@@ -1,7 +1,6 @@
 package dev.eigger.hassble.ble
 
 import android.annotation.SuppressLint
-import android.bluetooth.BluetoothAdapter
 import android.content.Context
 import android.content.pm.PackageManager
 import android.util.Log

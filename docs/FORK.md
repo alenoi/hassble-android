@@ -24,17 +24,17 @@ Line numbers are for the P1 state. The `FORK` comment is the stable marker.
 | `.github/workflows/pr-checks.yml` | 3, end | No branch filter. Step "Upload Debug APK" (artifact `ha-rapid-ble-debug-apk`) |
 | `config/Config.kt` | 16 | `GatewayConfig.ext: ExtConfig` (the strict YAML parser needs a real field) |
 | `config/Config.kt` | 105 | Five new optional keys in `ObdConfig` |
-| `service/BleGatewayService.kt` | 92 | Field `ext = ExtHost(scope)` |
-| `service/BleGatewayService.kt` | 449 | `ext.attach(ws)` |
-| `service/BleGatewayService.kt` | 460 | `ext.onBridgeConnected()` |
-| `service/BleGatewayService.kt` | 643, 645 | `ext.onConfig(config)`. `ext.obdMetrics` goes to `NordicElm327Source` |
-| `service/BleGatewayService.kt` | 777 | `ext.stop()` |
-| `ble/NordicBleSources.kt` | 789 | Constructor parameter `metrics` |
-| `ble/NordicBleSources.kt` | 883, 942 | Max idle wait. Fast init commands |
-| `ble/NordicBleSources.kt` | 976, 1087 | `ObdTuning.timing` for timeout and retry. Retry loop in `sendCommand` |
-| `ble/NordicBleSources.kt` | 981, 994 | `metrics.startSession`, `metrics.record` |
-| `ble/NordicBleSources.kt` | 1046 | `ObdTuning.pollCommand` (response count digit) |
-| `ble/NordicBleSources.kt` | 1059, 1181 | `computeIdleWaitMs` has a `maxWaitMs` parameter (default is the upstream 5 s) |
+| `service/BleGatewayService.kt` | 91 | Field `ext = ExtHost(scope)` |
+| `service/BleGatewayService.kt` | 448 | `ext.attach(ws)` |
+| `service/BleGatewayService.kt` | 459 | `ext.onBridgeConnected()` |
+| `service/BleGatewayService.kt` | 642, 644 | `ext.onConfig(config)`. `ext.obdMetrics` goes to `NordicElm327Source` |
+| `service/BleGatewayService.kt` | 776 | `ext.stop()` |
+| `ble/NordicBleSources.kt` | 788 | Constructor parameter `metrics` |
+| `ble/NordicBleSources.kt` | 882, 941 | Max idle wait. Fast init commands |
+| `ble/NordicBleSources.kt` | 975, 1082 | `ObdTuning.timing` for timeout and retry. Retry loop in `sendCommand` |
+| `ble/NordicBleSources.kt` | 980, 993 | `metrics.startSession`, `metrics.record` |
+| `ble/NordicBleSources.kt` | 1045 | `ObdTuning.pollCommand` (response count digit) |
+| `ble/NordicBleSources.kt` | 1058, 1176 | `computeIdleWaitMs` has a `maxWaitMs` parameter (default is the upstream 5 s) |
 
 Upstream constants `SINGLE_FRAME_TIMEOUT_MS` and `MULTIFRAME_TIMEOUT_MS` moved to `ext/obd/ObdTuning.kt`.
 
