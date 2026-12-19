@@ -35,7 +35,7 @@ class ObdMetrics(
 
     private class Device {
         var sessionStartMs = 0L
-        val counts = LongArray(Outcome.values().size)
+        val counts = LongArray(Outcome.entries.size)
         var retries = 0L
         val okTimes = ArrayDeque<Long>()
         val okTimesByKey = HashMap<String, ArrayDeque<Long>>()

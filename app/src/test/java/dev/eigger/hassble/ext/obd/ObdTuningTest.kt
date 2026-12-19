@@ -54,5 +54,8 @@ class ObdTuningTest {
         assertEquals(ObdTuning.Timing(150L, 3), ObdTuning.timing("010D", cfg))
         val low = ObdConfig(mode01Timeout = "1ms", mode01Retries = -2)
         assertEquals(ObdTuning.Timing(20L, 0), ObdTuning.timing("010D", low))
+        // A huge timeout would hold the device lock for minutes: it stops at the multi frame value.
+        val high = ObdConfig(mode01Timeout = "1h")
+        assertEquals(ObdTuning.Timing(5_000L, 1), ObdTuning.timing("010D", high))
     }
 }

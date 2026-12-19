@@ -23,6 +23,7 @@ object ObdTuning {
     private const val DEFAULT_MAX_IDLE_WAIT_MS = 5_000L
     private const val DEFAULT_MODE01_TIMEOUT_MS = 300L
     private const val MIN_MODE01_TIMEOUT_MS = 20L
+    private const val MAX_MODE01_TIMEOUT_MS = MULTIFRAME_TIMEOUT_MS
     private const val MIN_IDLE_WAIT_MS = 10L
     private const val MAX_MODE01_RETRIES = 3
 
@@ -58,7 +59,7 @@ object ObdTuning {
             clean.uppercase().startsWith("AT") -> Timing(AT_TIMEOUT_MS, 0)
             MODE01_SINGLE.matches(clean) -> Timing(
                 parseDurationMs(obd.mode01Timeout, DEFAULT_MODE01_TIMEOUT_MS)
-                    .coerceAtLeast(MIN_MODE01_TIMEOUT_MS),
+                    .coerceIn(MIN_MODE01_TIMEOUT_MS, MAX_MODE01_TIMEOUT_MS),
                 obd.mode01Retries.coerceIn(0, MAX_MODE01_RETRIES),
             )
             else -> Timing(MULTIFRAME_TIMEOUT_MS, 0)

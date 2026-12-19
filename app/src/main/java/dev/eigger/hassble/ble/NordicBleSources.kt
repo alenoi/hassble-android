@@ -1,7 +1,6 @@
 package dev.eigger.hassble.ble
 
 import android.annotation.SuppressLint
-import android.bluetooth.BluetoothAdapter
 import android.content.Context
 import android.content.pm.PackageManager
 import android.util.Log
@@ -1079,16 +1078,16 @@ class NordicElm327Source(
     ): String? {
         val mutex = deviceMutexes.getOrPut(deviceId) { Mutex() }
         return mutex.withLock {
-            // 직전 명령이 타임아웃된 뒤 늦게 도착한 조각이 남아 있으면 이번 응답 앞에 붙는다.
-            rxBuffers[deviceId]?.let { synchronized(it) { it.setLength(0) } }
-            var deferred = CompletableDeferred<String>()
-            pendingDeferreds[deviceId] = deferred
             val payload = (cmd + "\r").toByteArray(Charsets.US_ASCII)
             // FORK: the timeout and the retry count come from ObdTuning.timing (AT, mode 01, other).
-
             var attempt = 0
             var resp: String?
             while (true) {
+                // 직전 명령이 타임아웃된 뒤 늦게 도착한 조각이 남아 있으면 이번 응답 앞에 붙는다.
+                // FORK: each retry clears the buffer too, so a late answer to the first try is dropped.
+                rxBuffers[deviceId]?.let { synchronized(it) { it.setLength(0) } }
+                val deferred = CompletableDeferred<String>()
+                pendingDeferreds[deviceId] = deferred
                 try {
                     txChar.write(DataByteArray(payload), BleWriteType.NO_RESPONSE)
                 } catch (e: CancellationException) {
@@ -1105,10 +1104,6 @@ class NordicElm327Source(
                 if (resp != null || attempt >= timing.retries) break
                 attempt++
                 metrics.recordRetry(deviceId)
-                // A late answer to the first try is fine: values are matched by content.
-                rxBuffers[deviceId]?.let { synchronized(it) { it.setLength(0) } }
-                deferred = CompletableDeferred()
-                pendingDeferreds[deviceId] = deferred
             }
             resp
         }
