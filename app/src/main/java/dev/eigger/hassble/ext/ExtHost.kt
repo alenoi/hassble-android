@@ -5,6 +5,7 @@ import dev.eigger.hassble.ble.DeviceLinkStatus
 import dev.eigger.hassble.config.GatewayConfig
 import dev.eigger.hassble.ext.obd.ObdMetrics
 import dev.eigger.hassble.ext.obd.ObdMetricsPublisher
+import dev.eigger.hassble.ext.sensors.SensorsController
 import dev.eigger.hassble.ext.trip.TripController
 import dev.eigger.hassble.net.HaWsClient
 import kotlinx.coroutines.CoroutineScope
@@ -18,24 +19,28 @@ class ExtHost(context: Context, scope: CoroutineScope, addLocationType: () -> Un
     val obdMetrics = ObdMetrics()
 
     private val obdPublisher = ObdMetricsPublisher(scope, obdMetrics)
-    private val trip = TripController(context, scope, addLocationType)
+    private val sensors = SensorsController(context)
+    private val trip = TripController(context, scope, addLocationType, sensors)
 
     /** The HA client changed (new connection settings) or was removed. */
     fun attach(ws: HaWsClient?) {
         obdPublisher.attach(ws)
         trip.attach(ws)
+        sensors.attach(ws)
     }
 
     /** A config was applied. */
     fun onConfig(config: GatewayConfig) {
         obdPublisher.configure(config.devices, config.ext.obd)
         trip.configure(config)
+        sensors.configure(config)
     }
 
     /** The bridge (re)connected: HA needs the declarations again. */
     fun onBridgeConnected() {
         obdPublisher.redeclare()
         trip.redeclare()
+        sensors.redeclare()
     }
 
     /** Link state of any device changed. */

@@ -907,9 +907,16 @@ class NordicElm327Source(
             val service = services.findService(uuidFrom(serviceUuidStr))
             val txChar = service?.findCharacteristic(uuidFrom(txCharUuidStr))
             val rxChar = service?.findCharacteristic(uuidFrom(rxCharUuidStr))
-                ?: throw IllegalStateException("OBD RX characteristic not found")
-
-            if (txChar == null) throw IllegalStateException("OBD TX characteristic not found")
+            if (rxChar == null || txChar == null) {
+                // Fork: name what the adapter offers, so the template UUIDs can be fixed.
+                val found = services.services.joinToString("; ") { s ->
+                    shortUuid(s.uuid) + "[" + s.characteristics.joinToString(",") { shortUuid(it.uuid) } + "]"
+                }
+                val missing = if (rxChar == null) "RX" else "TX"
+                val msg = "OBD $missing characteristic not found. Adapter GATT: $found"
+                LiveEventLogger.log(LogType.LINK, "device=${device.id}, $msg")
+                throw IllegalStateException(msg)
+            }
 
             val responseBuffer = rxBuffers.getOrPut(device.id) { StringBuilder() }
             responseBuffer.setLength(0)
@@ -1178,4 +1185,10 @@ class NordicElm327Source(
         fun computeIdleWaitMs(nextPollAtMs: List<Long>, now: Long, maxWaitMs: Long = MAX_IDLE_WAIT_MS): Long =
             (nextPollAtMs.min() - now).coerceIn(POLL_LOOP_MS, maxOf(maxWaitMs, POLL_LOOP_MS))
     }
+}
+
+/** Fork: 16-bit form for Bluetooth base UUIDs, full form otherwise. */
+private fun shortUuid(uuid: UUID): String {
+    val s = uuid.toString().uppercase()
+    return if (s.startsWith("0000") && s.endsWith("-0000-1000-8000-00805F9B34FB")) s.substring(4, 8) else s
 }

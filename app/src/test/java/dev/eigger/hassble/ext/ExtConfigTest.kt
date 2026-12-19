@@ -94,4 +94,24 @@ class ExtConfigTest {
         assertEquals("45s", c.stopGrace)
         assertEquals("vehicle_speed", c.obdKeys.getValue("speed"))
     }
+
+    @Test
+    fun `sensors block is off by default and parses`() {
+        val d = parse(obdDevice).ext.sensors
+        assertFalse(d.enabled)
+        assertEquals(50, d.rateHz)
+        assertEquals(100.0, d.segmentM, 0.0)
+        assertEquals(15.0, d.minSpeedKmh, 0.0)
+        assertEquals(1.0, d.speedExponent, 0.0)
+
+        val c = parse(
+            "ext:\n  sensors:\n    enabled: true\n    rate_hz: 25\n    segment_m: 50\n" +
+                "    min_speed_kmh: 20\n    speed_exponent: 1.5\n" + obdDevice,
+        ).ext.sensors
+        assertTrue(c.enabled)
+        assertEquals(25, c.rateHz)
+        assertEquals(50.0, c.segmentM, 0.0)
+        assertEquals(20.0, c.minSpeedKmh, 0.0)
+        assertEquals(1.5, c.speedExponent, 0.0)
+    }
 }

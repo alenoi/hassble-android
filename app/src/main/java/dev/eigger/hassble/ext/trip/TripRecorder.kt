@@ -35,6 +35,11 @@ class TripRecorder(
     var tripId: String? = null
         private set
 
+    /** Folder of the trip files. Set while the trip runs. */
+    @Volatile
+    var tripDir: File? = null
+        private set
+
     val running: Boolean get() = writer != null
 
     // The deprecated callbacks stay: they are abstract on API 26 to 29.
@@ -77,6 +82,7 @@ class TripRecorder(
         thread = t
         writer = w
         tripId = id
+        tripDir = dir
         (context.getSystemService(Context.POWER_SERVICE) as? PowerManager)
             ?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "harapidble:trip")
             ?.also { it.setReferenceCounted(false); it.acquire(WAKE_LOCK_MAX_MS); wakeLock = it }
@@ -96,6 +102,7 @@ class TripRecorder(
         wakeLock?.let { if (it.isHeld) it.release() }
         wakeLock = null
         tripId = null
+        tripDir = null
         LiveEventLogger.log(LogType.LINK, "trip: stopped ${w.tripId}, ${w.rows} rows")
     }
 
