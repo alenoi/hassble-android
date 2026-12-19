@@ -11,6 +11,9 @@ android {
 
     defaultConfig {
         applicationId = "dev.eigger.hassble"
+        // FORK: install next to the original app. See docs/FORK.md.
+        applicationIdSuffix = ".fork"
+        manifestPlaceholders["appLabel"] = "HassBle Fork"
         minSdk = 26
         targetSdk = 35
         versionCode = 92

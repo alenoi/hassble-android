@@ -1,0 +1,84 @@
+# HassBle Fork
+
+This fork adds faster OBD polling, trip logging and road roughness scoring.
+It installs next to the original app (`applicationIdSuffix ".fork"`, label "HassBle Fork").
+
+## Rules
+
+- New code lives in package `dev.eigger.hassble.ext` (`ext/obd`, `ext/trip`, `ext/sensors`).
+- Each edit in an upstream file is small and carries a `FORK` comment.
+- List all hook points: `git grep -n FORK -- ':!app/src/main/java/dev/eigger/hassble/ext'`.
+- Merge upstream with `git fetch upstream && git merge upstream/main`. Conflicts can only occur at the hook points below.
+
+## Hook points into upstream files
+
+Line numbers are for the P1 state. The `FORK` comment is the stable marker.
+
+| File | Line | Hook |
+|---|---|---|
+| `app/build.gradle.kts` | 14 | `applicationIdSuffix ".fork"` and `appLabel` placeholder |
+| `app/src/main/AndroidManifest.xml` | 46 | `android:label="${appLabel}"` |
+| `.github/workflows/pr-checks.yml` | 3, end | No branch filter. Step "Upload Debug APK" (artifact `hassble-fork-debug-apk`) |
+| `config/Config.kt` | 16 | `GatewayConfig.ext: ExtConfig` (the strict YAML parser needs a real field) |
+| `config/Config.kt` | 105 | Five new optional keys in `ObdConfig` |
+| `service/BleGatewayService.kt` | 92 | Field `ext = ExtHost(scope)` |
+| `service/BleGatewayService.kt` | 449 | `ext.attach(ws)` |
+| `service/BleGatewayService.kt` | 460 | `ext.onBridgeConnected()` |
+| `service/BleGatewayService.kt` | 643, 645 | `ext.onConfig(config)`. `ext.obdMetrics` goes to `NordicElm327Source` |
+| `service/BleGatewayService.kt` | 777 | `ext.stop()` |
+| `ble/NordicBleSources.kt` | 789 | Constructor parameter `metrics` |
+| `ble/NordicBleSources.kt` | 883, 942 | Max idle wait. Fast init commands |
+| `ble/NordicBleSources.kt` | 976, 1087 | `ObdTuning.timing` for timeout and retry. Retry loop in `sendCommand` |
+| `ble/NordicBleSources.kt` | 981, 994 | `metrics.startSession`, `metrics.record` |
+| `ble/NordicBleSources.kt` | 1046 | `ObdTuning.pollCommand` (response count digit) |
+| `ble/NordicBleSources.kt` | 1059, 1181 | `computeIdleWaitMs` has a `maxWaitMs` parameter (default is the upstream 5 s) |
+
+Upstream constants `SINGLE_FRAME_TIMEOUT_MS` and `MULTIFRAME_TIMEOUT_MS` moved to `ext/obd/ObdTuning.kt`.
+
+## Config keys
+
+All keys are optional. A config without them behaves like upstream.
+
+| Key | Default | Meaning |
+|---|---|---|
+| `devices[].obd.max_idle_wait` | `5s` | Upper limit of the idle sleep in the poll loop. Use `200ms` for fast sensors |
+| `devices[].obd.fast_init` | `false` | Send `ATAT1` and `ATST19` after the base init |
+| `devices[].obd.response_count` | `false` | Append `1` to single-PID mode 01 requests (`010C` becomes `010C1`) |
+| `devices[].obd.mode01_timeout` | `300ms` | Reply timeout for single-PID mode 01 (minimum 20 ms). AT keeps 2 s. All other requests keep 5 s |
+| `devices[].obd.mode01_retries` | `1` | Retries after a timeout, 0 to 3 |
+| `devices[].sensors[].update_interval` | `60s` | Upstream key. Sub-second values such as `200ms` are valid |
+| `ext.obd.metrics` | `true` | Publish throughput counters as diagnostic entities |
+| `ext.obd.metrics_interval` | `10s` | Time between two publications. Minimum 10 s |
+
+HA publishing has its own limit: the default `publish.min_interval` is 10 s. Set a lower value on the device to see fast sensors in HA.
+
+## Diagnostic entities (per OBD device)
+
+`<id>_obd_pid_rate` (PID/s), `<id>_obd_timeouts`, `<id>_obd_no_data`, `<id>_obd_buffer_full`,
+and `<id>_obd_rate_<sensor key>` (PID/s). They use `entity_category: diagnostic`.
+The live log gets one `obd throughput:` line at each interval in which polls ran.
+
+## Sample
+
+```yaml
+ext:
+  obd:
+    metrics: true
+    metrics_interval: 10s
+devices:
+  - id: rapid
+    name: "Rapid"
+    source: obd
+    obd:
+      mac: "AA:BB:CC:DD:EE:FF"
+      max_idle_wait: 200ms
+      fast_init: true
+      response_count: true
+    sensors:
+      - { key: rpm, mode: "01", pid: "0C", update_interval: 200ms, formula: "(a*256+b)/4" }
+```
+
+## Known limits
+
+- The CI debug build is signed with a fresh key on each runner. An update over an older CI build fails with a signature mismatch. Uninstall first.
+- The OAuth redirect `hassble://oauth-callback` is the same in both apps. With both installed, Android can show an app chooser at HA login.

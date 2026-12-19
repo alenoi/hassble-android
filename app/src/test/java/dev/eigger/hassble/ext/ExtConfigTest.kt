@@ -1,0 +1,76 @@
+package dev.eigger.hassble.ext
+
+import com.charleskorn.kaml.Yaml
+import dev.eigger.hassble.config.ConfigValidator
+import dev.eigger.hassble.config.GatewayConfig
+import dev.eigger.hassble.config.ValidationLevel
+import dev.eigger.hassble.config.parseDurationMs
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class ExtConfigTest {
+    private fun parse(text: String) = Yaml.default.decodeFromString(GatewayConfig.serializer(), text)
+
+    private fun errors(c: GatewayConfig) =
+        ConfigValidator.validate(c).filter { it.level == ValidationLevel.ERROR }
+
+    private val obdDevice = """
+        devices:
+          - id: rapid
+            name: "Rapid"
+            source: obd
+            obd:
+              mac: "AA:BB:CC:DD:EE:FF"
+              max_idle_wait: 200ms
+              fast_init: true
+              response_count: true
+              mode01_timeout: 250ms
+              mode01_retries: 2
+            sensors:
+              - { key: rpm, mode: "01", pid: "0C", update_interval: 200ms, unit: "rpm", state_class: measurement, formula: "(a*256+b)/4" }
+    """.trimIndent()
+
+    @Test
+    fun `a config without the ext block gets the defaults`() {
+        val c = parse(obdDevice)
+        assertEquals(ExtConfig(), c.ext)
+        assertTrue(c.ext.obd.metrics)
+        assertEquals("10s", c.ext.obd.metricsInterval)
+    }
+
+    @Test
+    fun `the ext block parses and the strict parser accepts it`() {
+        val c = parse("ext:\n  obd:\n    metrics: false\n    metrics_interval: 30s\n" + obdDevice)
+        assertFalse(c.ext.obd.metrics)
+        assertEquals("30s", c.ext.obd.metricsInterval)
+    }
+
+    @Test
+    fun `the new obd keys parse and have upstream-safe defaults`() {
+        val o = parse(obdDevice).devices[0].obd!!
+        assertEquals("200ms", o.maxIdleWait)
+        assertTrue(o.fastInit)
+        assertTrue(o.responseCount)
+        assertEquals("250ms", o.mode01Timeout)
+        assertEquals(2, o.mode01Retries)
+
+        val plain = parse(obdDevice.lines().filterNot {
+            it.contains("max_idle_wait") || it.contains("fast_init") || it.contains("response_count") ||
+                it.contains("mode01_")
+        }.joinToString("\n")).devices[0].obd!!
+        assertEquals("5s", plain.maxIdleWait)
+        assertFalse(plain.fastInit)
+        assertFalse(plain.responseCount)
+        assertEquals("300ms", plain.mode01Timeout)
+        assertEquals(1, plain.mode01Retries)
+    }
+
+    @Test
+    fun `a sub-second update interval passes validation`() {
+        val c = parse(obdDevice)
+        assertEquals(200L, parseDurationMs(c.devices[0].sensors[0].updateInterval, 60_000L))
+        assertTrue(errors(c).isEmpty())
+    }
+}
