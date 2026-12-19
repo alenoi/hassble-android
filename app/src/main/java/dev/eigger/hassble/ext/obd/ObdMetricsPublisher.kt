@@ -16,6 +16,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.roundToLong
 
 /**
@@ -28,10 +29,13 @@ class ObdMetricsPublisher(
     private val metrics: ObdMetrics,
 ) {
     private var job: Job? = null
+
+    // configure() and redeclare() run on the service thread, publishOnce() on the job.
+    @Volatile
     private var devices: List<DeviceConfig> = emptyList()
-    private val declaredRateKeys = HashSet<String>()
-    private val lastSent = HashMap<String, ObdMetrics.Snapshot>()
-    private val lastLogged = HashMap<String, Long>()
+    private val declaredRateKeys = ConcurrentHashMap.newKeySet<String>()
+    private val lastSent = ConcurrentHashMap<String, ObdMetrics.Snapshot>()
+    private val lastLogged = ConcurrentHashMap<String, Long>()
 
     @Volatile
     private var ws: HaWsClient? = null
@@ -63,7 +67,7 @@ class ObdMetricsPublisher(
 
     /** Call after the bridge (re)connects: HA lost the declarations. */
     fun redeclare() {
-        synchronized(declaredRateKeys) { declaredRateKeys.clear() }
+        declaredRateKeys.clear()
         lastSent.clear()
         declareAll()
     }
@@ -117,8 +121,7 @@ class ObdMetricsPublisher(
             states += (d.id + UID_BUFFER_FULL) to s.bufferFull
             for ((key, rate) in s.keyRates) {
                 val uid = "${d.id}$UID_KEY_RATE_PREFIX$key"
-                val isNew = synchronized(declaredRateKeys) { declaredRateKeys.add(uid) }
-                if (isNew) {
+                if (declaredRateKeys.add(uid)) {
                     client.declareEntity(diagnostic(uid, "OBD rate $key", ref, RATE_UNIT, "measurement", 1))
                 }
                 states += uid to round1(rate)

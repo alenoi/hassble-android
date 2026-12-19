@@ -47,7 +47,7 @@ All keys are optional. A config without them behaves like upstream.
 | `devices[].obd.max_idle_wait` | `5s` | Upper limit of the idle sleep in the poll loop. Use `200ms` for fast sensors |
 | `devices[].obd.fast_init` | `false` | Send `ATAT1` and `ATST19` after the base init |
 | `devices[].obd.response_count` | `false` | Append `1` to single-PID mode 01 requests (`010C` becomes `010C1`) |
-| `devices[].obd.mode01_timeout` | `300ms` | Reply timeout for single-PID mode 01 (minimum 20 ms). AT keeps 2 s. All other requests keep 5 s |
+| `devices[].obd.mode01_timeout` | `300ms` | Reply timeout for single-PID mode 01 (20 ms to 5 s). AT keeps 2 s. All other requests keep 5 s |
 | `devices[].obd.mode01_retries` | `1` | Retries after a timeout, 0 to 3 |
 | `devices[].sensors[].update_interval` | `60s` | Upstream key. Sub-second values such as `200ms` are valid |
 | `ext.obd.metrics` | `true` | Publish throughput counters as diagnostic entities |
