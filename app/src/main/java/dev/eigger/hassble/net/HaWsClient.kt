@@ -187,6 +187,24 @@ class HaWsClient(
         }
     }
 
+    // FORK (docs/FORK.md): REST access for the fault report upload (ext/diag).
+    fun restBaseUrl(): String {
+        val scheme = if (baseUrl.trim().startsWith("https", ignoreCase = true)) "https" else "http"
+        return "$scheme://" + baseUrl.substringAfter("://").trimEnd('/')
+    }
+
+    // FORK: access token for REST calls. Refreshes it first when it is about to expire.
+    suspend fun freshToken(): String {
+        if (!refreshToken.isNullOrBlank() && HaAuthHelper.isTokenExpiringSoon(token)) {
+            val result = withContext(Dispatchers.IO) { HaAuthHelper.refreshAccessToken(baseUrl, refreshToken) }
+            if (result.isSuccess) {
+                token = result.getOrThrow()
+                onTokenRefreshed?.invoke(token)
+            }
+        }
+        return token
+    }
+
     fun declareEntity(msg: EntityMsg) {
         enqueueOrSend(json.encodeToString(EntityMsg.serializer(), msg.copy(id = idGen.getAndIncrement())))
     }

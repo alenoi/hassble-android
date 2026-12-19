@@ -1,20 +1,20 @@
 # HA Rapid BLE (fork of HassBle)
 
-This fork adds faster OBD polling, trip logging and road roughness scoring.
+This fork adds faster OBD polling, trip logging, road roughness scoring and diagnostics (PID discovery, VAG DIDs, fault codes, clear with report).
 It installs next to the original app: `applicationId = "dev.alenoi.harapidble"` (set directly, not as a suffix) and `app_name = "HA Rapid BLE"`.
 The `namespace` and the Kotlin package stay `dev.eigger.hassble`, so upstream merges stay easy.
 Decision of the project owner (changed in P0 after the first PR push).
 
 ## Rules
 
-- New code lives in package `dev.eigger.hassble.ext` (`ext/obd`, `ext/trip`, `ext/sensors`).
+- New code lives in package `dev.eigger.hassble.ext` (`ext/obd`, `ext/trip`, `ext/sensors`, `ext/diag`).
 - Each edit in an upstream file is small and carries a `FORK` comment.
 - List all hook points: `git grep -n FORK -- ':!app/src/main/java/dev/eigger/hassble/ext'`.
 - Merge upstream with `git fetch upstream && git merge upstream/main`. Conflicts can only occur at the hook points below.
 
 ## Hook points into upstream files
 
-Line numbers are for the P2 state. P3 adds no hook in an upstream file: it works through `ExtHost`. The `FORK` comment is the stable marker.
+Line numbers are for the P4 state. P3 adds no hook in an upstream file: it works through `ExtHost`. The `FORK` comment is the stable marker.
 
 | File | Line | Hook |
 |---|---|---|
@@ -29,17 +29,23 @@ Line numbers are for the P2 state. P3 adds no hook in an upstream file: it works
 | `service/BleGatewayService.kt` | 450 | `ext.attach(ws)` |
 | `service/BleGatewayService.kt` | 461 | `ext.onBridgeConnected()` |
 | `service/BleGatewayService.kt` | 622 | P2: `ext.onLinkStatus(status)` starts and stops the trip |
-| `service/BleGatewayService.kt` | 645, 647 | `ext.onConfig(config)`. `ext.obdMetrics` goes to `NordicElm327Source` |
-| `service/BleGatewayService.kt` | 669 | P2: `onDecodedValue = ext::onDecodedValue` (BleRuntime parameter) |
-| `service/BleGatewayService.kt` | 780 | `ext.stop()` |
-| `service/BleGatewayService.kt` | 864 | P2: `addLocationForegroundType()` adds the location type to the running foreground service |
+| `service/BleGatewayService.kt` | 644, 646 | `ext.onConfig(config)`. `ext.obdMetrics` and (P4) `ext.diag` go to `NordicElm327Source` |
+| `service/BleGatewayService.kt` | 668 | P2: `onDecodedValue = ext::onDecodedValue` (BleRuntime parameter) |
+| `service/BleGatewayService.kt` | 779 | `ext.stop()` |
+| `service/BleGatewayService.kt` | 863 |
+| `service/BleGatewayService.kt` | 916 | P4: the notification title is `R.string.app_name` (was the fixed text "HassBle") | P2: `addLocationForegroundType()` adds the location type to the running foreground service |
 | `ble/BleRuntime.kt` | 78, 919 | P2: constructor parameter `onDecodedValue`, called in `emit()` before the publish filter |
-| `ble/NordicBleSources.kt` | 789 | Constructor parameter `metrics` |
-| `ble/NordicBleSources.kt` | 883, 942 | Max idle wait. Fast init commands |
-| `ble/NordicBleSources.kt` | 976, 1087 | `ObdTuning.timing` for timeout and retry. Retry loop in `sendCommand` |
-| `ble/NordicBleSources.kt` | 981, 994 | `metrics.startSession`, `metrics.record` |
-| `ble/NordicBleSources.kt` | 1046 | `ObdTuning.pollCommand` (response count digit) |
-| `ble/NordicBleSources.kt` | 1059, 1181 | `computeIdleWaitMs` has a `maxWaitMs` parameter (default is the upstream 5 s) |
+| `ble/NordicBleSources.kt` | 791, 792 | Constructor parameters `metrics` and (P4) `diag` |
+| `ble/NordicBleSources.kt` | 815 | P4: `TxItem.diag` (request of the diagnostic engine) |
+| `ble/NordicBleSources.kt` | 887, 953 | Max idle wait. Fast init commands |
+| `ble/NordicBleSources.kt` | 988, 1130 | `ObdTuning.timing` for timeout and retry. Retry loop in `sendCommand` |
+| `ble/NordicBleSources.kt` | 993, 1018 | `metrics.startSession`, `metrics.record` |
+| `ble/NordicBleSources.kt` | 966, 994, 1004 | P4: `diagEngine` opens at the first ready state. The answer of a diagnostic request skips the sensor logic |
+| `ble/NordicBleSources.kt` | 1058, 1096, 1100, 1107 | P4: `diagEngine.next` when the queue is empty. Idle wait counts its due time and ends early on a request. `closeSession` in `finally` |
+| `net/HaWsClient.kt` | 190, 196 | P4: `restBaseUrl()` and `freshToken()` for the report upload |
+| `ext/ExtHost.kt` | all | P4: `diag` (`DiagController`) joins `attach`, `onConfig`, `onBridgeConnected`, `onDecodedValue`, `stop` |
+| `ble/NordicBleSources.kt` | 1082 | `ObdTuning.pollCommand` (response count digit) |
+| `ble/NordicBleSources.kt` | 1096, 1219 | `computeIdleWaitMs` has a `maxWaitMs` parameter (default is the upstream 5 s) |
 
 Upstream constants `SINGLE_FRAME_TIMEOUT_MS` and `MULTIFRAME_TIMEOUT_MS` moved to `ext/obd/ObdTuning.kt`.
 
@@ -70,6 +76,17 @@ All keys are optional. A config without them behaves like upstream.
 | `ext.sensors.segment_m` | `100` | Length of one road segment in metres |
 | `ext.sensors.min_speed_kmh` | `15` | Segments slower than this are skipped |
 | `ext.sensors.speed_exponent` | `1.0` | Score is `rms / speed^k` (speed in m/s) |
+| `ext.diag.enabled` | `false` | Turn on the diagnostics (P4). Off by default |
+| `ext.diag.device` | none | Id of the OBD device that gets the diagnostics. None means every OBD device |
+| `ext.diag.discover_pids` | `true` | Read the mode 01 support bitmaps and publish each supported PID that is not polled fast |
+| `ext.diag.pid_interval` | `30s` | Time between two reads of one discovered PID. Minimum 5 s |
+| `ext.diag.did_interval` | `60s` | Time between two reads of one DID. Minimum 5 s |
+| `ext.diag.min_gap` | `1s` | Smallest time between two slow requests (one PID or one DID each) |
+| `ext.diag.dtc_interval` | `5m` | Time between two fault code reads. Minimum 30 s. The first read is at connect |
+| `ext.diag.report_dir` | `rapid_reports` | Folder in the HA media source `local`. Letters, digits, `_` and `-` only |
+| `ext.diag.keep_reports` | `20` | Number of newest reports that stay on the phone. Minimum 1 |
+| `ext.diag.report_vin` | `false` | Put the VIN (mode 09 PID 02) into the report. The log never gets it |
+| `ext.diag.dids[]` | empty | List of mode 22 DIDs: `header` (default `7E0`), `did` (hex, 2 bytes), `key` (default `did_<hex>`), `name`, `unit`, `formula` (default `a`, bytes after `62 <did>` are `a`, `b`, ...), `accuracy_decimals` |
 
 HA publishing has its own limit: the default `publish.min_interval` is 10 s. Set a lower value on the device to see fast sensors in HA.
 
@@ -78,6 +95,45 @@ HA publishing has its own limit: the default `publish.min_interval` is 10 s. Set
 `<id>_obd_pid_rate` (PID/s), `<id>_obd_timeouts`, `<id>_obd_no_data`, `<id>_obd_buffer_full`,
 and `<id>_obd_rate_<sensor key>` (PID/s). They use `entity_category: diagnostic`.
 The live log gets one `obd throughput:` line at each interval in which polls ran.
+
+## Diagnostics (P4)
+
+Everything is on the OBD device (`ext.diag.enabled`). Entity ids are `<device id>_diag_<suffix>`.
+A diagnostic request is sent only when the fast poll queue is empty, and at most one per `min_gap`.
+
+| Suffix | Platform | Content |
+|---|---|---|
+| `dtc_count` | sensor | Number of stored codes (mode 03) |
+| `dtc_codes` | text_sensor | `stored: P0171 System too lean bank 1 \| pending: none \| permanent: n/a` (255 characters at most) |
+| `mil` | binary_sensor (problem) | MIL from PID 0101 |
+| `readiness` | text_sensor | `all complete` or `incomplete: O2 sensor, ...` |
+| `dtc_clear` | button | Fault report, upload, then mode 04 |
+| `dtc_clear_status` | text_sensor | Last step or error of the clear. `idle` at start |
+| `pid_<xx>` | sensor | One per discovered PID. Name `PID <XX> <name>`. Decoders: SAE J1979 table in `ext/diag/StdPids.kt` |
+| `<did key>` | sensor | One per DID of the config |
+
+- PID discovery: `0100`, then `0120`, `0140` ... while the last bit of a bitmap is set. A PID without a decoder in `StdPids` is not published.
+  The sensors of the YAML (fast poll) are not published again.
+- DIDs: `ATSH<header>`, `22<did>`, then the header of the session is set again. One DID per gap, round robin.
+  A PID or DID that gets NO DATA or a negative answer 3 times in a row is off until the OBD session ends. The live log names it.
+  A timeout or NRC 78 (pending) is not counted.
+- DTC: modes 03, 07 and 0A, with 0101, at connect and every `dtc_interval`. Mode 0A is left out for the session after its first refusal.
+  A code without a description in `Dtc.kt` shows as `unknown`.
+- Clear: the button reads the codes, the freeze frame (mode 02), 0101, `ATRV`, `ATI`, `ATDP`, the VIN only if `report_vin`,
+  and takes the newest PID and DID values (fast values up to 60 s old, slow values up to 5 min). It writes
+  `fault_report_YYYYMMDD_HHMMSS.md` and `.json` to `Android/data/dev.alenoi.harapidble/files/reports/` (newest `keep_reports` stay),
+  uploads both to the HA media folder `media/<report_dir>/`, and sends mode 04 only after both uploads succeed.
+  On any failure there is no clear. `dtc_clear_status` says why and the files stay on the phone.
+  The clear needs an answer to mode 03. A timed-out request never runs late.
+- Upload: `POST /api/media_source/local_source/upload` with the access token of the app. The HA user must be an administrator,
+  and the media folder `local` must exist (`media_dirs: local: /media`). The limit is 20 MB.
+  HA accepts only parts of type image, video or audio, so the part says `image/png`. The bytes and the name stay as they are.
+  A later HA version can refuse this. Then the status says `upload failed (HTTP 4xx)`.
+- The HA button press also reaches `BleRuntime`, which logs `HA command ignored: no control registered`. This is harmless.
+- The VIN, the raw answers and the values never go to the log. The log gets counts, the DID key of a disabled DID and the clear status.
+- Limits: the code answers are read as CAN (ISO 15765-4, with a count byte). Other buses are not handled.
+  A DID of another ECU needs only `ATSH`; an ECU that needs `ATCRA` too is not supported. A change of `ext.diag` applies at the next OBD session.
+  The DID list in the template of the config repo is a set of unconfirmed guesses for the car. Check each value on the road.
 
 ## Trip log (P2)
 

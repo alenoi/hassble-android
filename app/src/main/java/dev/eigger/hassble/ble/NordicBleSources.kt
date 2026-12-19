@@ -11,6 +11,9 @@ import dev.eigger.hassble.config.Source
 import dev.eigger.hassble.config.SourceField
 import dev.eigger.hassble.config.parseDurationMs
 import dev.eigger.hassble.decode.ObdResponseParser
+import dev.eigger.hassble.ext.diag.DiagController
+import dev.eigger.hassble.ext.diag.DiagEngine
+import dev.eigger.hassble.ext.diag.DiagRequest
 import dev.eigger.hassble.ext.obd.ObdMetrics
 import dev.eigger.hassble.ext.obd.ObdTuning
 import kotlinx.coroutines.CancellationException
@@ -786,6 +789,7 @@ class NordicElm327Source(
     private val context: Context,
     private val onLinkStatus: (DeviceLinkStatus) -> Unit = {},
     private val metrics: ObdMetrics = ObdMetrics(), // FORK: throughput counters (ext/obd)
+    private val diag: DiagController? = null, // FORK: diagnostics (ext/diag)
 ) : Elm327Source {
     private val activeConnections = java.util.concurrent.ConcurrentHashMap<String, ClientBleGatt>()
     private val deviceMutexes = java.util.concurrent.ConcurrentHashMap<String, Mutex>()
@@ -808,6 +812,7 @@ class NordicElm327Source(
     private data class TxItem(
         val cmd: String,
         val pollTarget: PollTarget? = null,
+        val diag: DiagRequest? = null, // FORK: diagnostic request, its answer goes to DiagRequest.onReply
     )
 
     override fun connect(
@@ -958,6 +963,7 @@ class NordicElm327Source(
             )
 
             var elmReady = false
+            var diagEngine: DiagEngine? = null // FORK
             var currentPreCommands: List<String> = emptyList()
             var lastTxAtMs = 0L
             var collectIdx = 0
@@ -985,9 +991,21 @@ class NordicElm327Source(
                         if (!elmReady && item.pollTarget == null && txQueue.isEmpty()) {
                             elmReady = true
                             metrics.startSession(device.id) // FORK
+                            // FORK: PIDs polled fast are not discovered again.
+                            diagEngine = diag?.openSession(
+                                device,
+                                targets.filter { it.sensor.mode == "01" }.mapNotNull { it.sensor.pid?.toIntOrNull(16) }.toSet(),
+                            )
                             lastGoodOrReadyMs = System.currentTimeMillis()
                             onLinkStatus(DeviceLinkStatus(device.id, DeviceLinkState.Polling, mac))
                             Log.d(TAG, "OBD dongle ready for ${device.id}")
+                        }
+
+                        // FORK: the answer of a diagnostic request never feeds the sensor logic.
+                        val diagItem = item.diag
+                        if (diagItem != null) {
+                            diagItem.onReply(resp)
+                            continue
                         }
 
                         val polled = item.pollTarget
@@ -1037,6 +1055,18 @@ class NordicElm327Source(
                     }
 
                     if (txQueue.isEmpty()) {
+                        // FORK: diagnostic requests go first, the engine paces the slow ones.
+                        val diagItems = diagEngine?.next(
+                            now,
+                            currentPreCommands.lastOrNull { Elm327Source.isSetHeader(it) }
+                                ?: headerRestore.lastOrNull { Elm327Source.isSetHeader(it) }
+                                ?: obd.initCommands.lastOrNull { Elm327Source.isSetHeader(it) }
+                                ?: Elm327Source.DEFAULT_CAN_HEADER,
+                        ).orEmpty()
+                        if (diagItems.isNotEmpty()) {
+                            diagItems.forEach { txQueue.add(TxItem(it.cmd, diag = it)) }
+                            continue
+                        }
                         val n = targets.size
                         var scheduled = false
                         for (i in 0 until n) {
@@ -1062,13 +1092,19 @@ class NordicElm327Source(
                             // 깨어나면(60s 주기 센서라도 초당 100번) 드라이브 내내 CPU가
                             // 딥슬립에 못 들어가 배터리를 크게 갉아먹는다. nextPollAtMs는
                             // 이 루프 밖에서 바뀌지 않으므로 안전하게 최솟값까지 잘 수 있다.
-                            delay(computeIdleWaitMs(targets.map { it.nextPollAtMs }, now, maxIdleWaitMs)) // FORK
+                            val idleMs = computeIdleWaitMs(
+                                targets.map { it.nextPollAtMs } + listOfNotNull(diagEngine?.nextDueAtMs(now)), // FORK
+                                now,
+                                maxIdleWaitMs,
+                            )
+                            diagEngine?.sleep(idleMs) ?: delay(idleMs) // FORK: an on-demand request wakes the loop
                         }
                     } else {
                         delay(POLL_LOOP_MS)
                     }
                 }
             } finally {
+                diagEngine?.let { diag?.closeSession(device.id, it) } // FORK
                 rxJob.cancel()
             }
         }

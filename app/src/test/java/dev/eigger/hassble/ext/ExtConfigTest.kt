@@ -114,4 +114,34 @@ class ExtConfigTest {
         assertEquals(20.0, c.minSpeedKmh, 0.0)
         assertEquals(1.5, c.speedExponent, 0.0)
     }
+
+    @Test
+    fun `diag block is off by default and parses with DIDs`() {
+        val d = parse(obdDevice).ext.diag
+        assertFalse(d.enabled)
+        assertTrue(d.discoverPids)
+        assertEquals("30s", d.pidInterval)
+        assertEquals("60s", d.didInterval)
+        assertEquals("rapid_reports", d.reportDir)
+        assertFalse(d.reportVin)
+        assertTrue(d.dids.isEmpty())
+
+        val c = parse(
+            "ext:\n  diag:\n    enabled: true\n    device: rapid\n    pid_interval: 20s\n" +
+                "    report_dir: my_reports\n    keep_reports: 5\n    dids:\n" +
+                "      - { did: \"147E\", name: \"Misfire cyl 1\", formula: \"a*256+b\" }\n" +
+                "      - { header: \"7E1\", did: \"202F\", key: oil_temp, name: \"Oil\", unit: \"C\", accuracy_decimals: 1 }\n" +
+                obdDevice,
+        ).ext.diag
+        assertTrue(c.enabled)
+        assertEquals("rapid", c.device)
+        assertEquals("20s", c.pidInterval)
+        assertEquals(5, c.keepReports)
+        assertEquals(2, c.dids.size)
+        assertEquals("7E0", c.dids[0].header)
+        assertEquals("a", c.dids[1].formula)
+        assertEquals("7E1", c.dids[1].header)
+        assertEquals("oil_temp", c.dids[1].key)
+        assertEquals(1, c.dids[1].accuracyDecimals)
+    }
 }

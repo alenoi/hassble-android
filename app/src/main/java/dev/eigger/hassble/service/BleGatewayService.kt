@@ -643,7 +643,7 @@ class BleGatewayService : Service() {
                 )
                 ext.onConfig(config) // FORK
                 val obdSource = dev.eigger.hassble.ble.NordicElm327Source(
-                    this@BleGatewayService, onLinkStatus, ext.obdMetrics, // FORK
+                    this@BleGatewayService, onLinkStatus, ext.obdMetrics, ext.diag, // FORK
                 )
                 val advertiser = dev.eigger.hassble.ble.AndroidBleAdvertiser(this@BleGatewayService, scope)
                 runtime = BleRuntime(
@@ -913,7 +913,7 @@ class BleGatewayService : Service() {
             contentText
         }
         return NotificationCompat.Builder(this, CHANNEL_ID)
-            .setContentTitle("HassBle")
+            .setContentTitle(getString(R.string.app_name)) // FORK: was "HassBle"
             .setContentText(text)
             .setSmallIcon(android.R.drawable.stat_sys_data_bluetooth)
             .setContentIntent(openIntent)
