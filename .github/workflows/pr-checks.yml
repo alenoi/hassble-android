@@ -1,8 +1,8 @@
 name: PR Checks
 
+# FORK: no branch filter, so stacked PRs (base branch is not main) run the checks too.
 on:
   pull_request:
-    branches: [main]
 
 jobs:
   lint:
@@ -77,3 +77,10 @@ jobs:
 
       - name: Assemble Debug APK
         run: ./gradlew assembleDebug
+
+      - name: Upload Debug APK
+        uses: actions/upload-artifact@v7
+        with:
+          name: ha-rapid-ble-debug-apk
+          path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error

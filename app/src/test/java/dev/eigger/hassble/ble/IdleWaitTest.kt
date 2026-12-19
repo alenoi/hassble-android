@@ -38,4 +38,18 @@ class IdleWaitTest {
         val now = 1_000_000L
         assertEquals(1_000L, NordicElm327Source.computeIdleWaitMs(listOf(now + 1_000), now))
     }
+
+    @Test
+    fun `a configured max wait replaces the default cap`() {
+        val now = 1_000_000L
+        // FORK: obd.max_idle_wait. 200 ms keeps the loop responsive for fast polling.
+        val nextPollAtMs = listOf(now + 60_000)
+        assertEquals(200L, NordicElm327Source.computeIdleWaitMs(nextPollAtMs, now, 200L))
+    }
+
+    @Test
+    fun `a max wait below the loop floor does not throw`() {
+        val now = 1_000_000L
+        assertEquals(10L, NordicElm327Source.computeIdleWaitMs(listOf(now + 500), now, 1L))
+    }
 }

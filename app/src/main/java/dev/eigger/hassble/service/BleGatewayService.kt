@@ -29,7 +29,6 @@ import dev.eigger.hassble.ble.DiscoveredAdvInstance
 import dev.eigger.hassble.ble.SensorLastValue
 import dev.eigger.hassble.config.ConfigLoader
 import dev.eigger.hassble.config.ConfigMerger
-import dev.eigger.hassble.config.ConfigValidator
 import dev.eigger.hassble.config.GatewayConfig
 import dev.eigger.hassble.config.HassSettingsRepository
 import dev.eigger.hassble.config.ObdPresetStore
@@ -89,6 +88,7 @@ class BleGatewayService : Service() {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default + coroutineExceptionHandler)
     private var ws: HaWsClient? = null
+    private val ext = dev.eigger.hassble.ext.ExtHost(scope) // FORK: all fork code hangs off this object
     @Volatile private var runtime: BleRuntime? = null
     private var networkCallback: android.net.ConnectivityManager.NetworkCallback? = null
     private var wakeLock: PowerManager.WakeLock? = null
@@ -445,6 +445,7 @@ class BleGatewayService : Service() {
         ).also {
             it.connect()
             ws = it
+            ext.attach(it) // FORK
         }
 
         wsStateJob?.cancel()
@@ -455,6 +456,7 @@ class BleGatewayService : Service() {
                     if (fresh) LiveEventLogger.log(LogType.LINK, "Bridge connected: re-declaring gateway and device entities")
                     declareGatewayEntities(client)
                     publishGatewayStates(client)
+                    ext.onBridgeConnected() // FORK
                     val repository = HassSettingsRepository(this@BleGatewayService)
                     val pendingFromStore = repository.consumePendingHaRemovals()
                     // 선언 내용이 바뀐 device의 HA 엔티티를 먼저 제거 후 재선언
@@ -637,8 +639,9 @@ class BleGatewayService : Service() {
                 val gattSource = dev.eigger.hassble.ble.NordicGattNotifySource(
                     this@BleGatewayService, scope, onLinkStatus,
                 )
+                ext.onConfig(config) // FORK
                 val obdSource = dev.eigger.hassble.ble.NordicElm327Source(
-                    this@BleGatewayService, onLinkStatus,
+                    this@BleGatewayService, onLinkStatus, ext.obdMetrics, // FORK
                 )
                 val advertiser = dev.eigger.hassble.ble.AndroidBleAdvertiser(this@BleGatewayService, scope)
                 runtime = BleRuntime(
@@ -770,6 +773,7 @@ class BleGatewayService : Service() {
         wsStateJob?.cancel()
         heartbeatJob?.cancel()
         runtime?.stop()
+        ext.stop() // FORK
         ws?.close()
         runtime = null
         _runtimeReady.value = false

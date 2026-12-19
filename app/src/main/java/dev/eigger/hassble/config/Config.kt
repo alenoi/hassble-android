@@ -1,5 +1,6 @@
 package dev.eigger.hassble.config
 
+import dev.eigger.hassble.ext.ExtConfig
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
@@ -12,6 +13,8 @@ data class GatewayConfig(
     val version: Int = 1,
     val defaults: Defaults = Defaults(),
     val devices: List<DeviceConfig> = emptyList(),
+    // FORK (docs/FORK.md): optional block for the fork extensions.
+    val ext: ExtConfig = ExtConfig(),
 ) {
     fun allSensorKeys(): Set<String> =
         devices.flatMap { d -> d.sensors.map { "${d.id}/${it.key}" } }.toSet()
@@ -99,6 +102,12 @@ data class ObdConfig(
     // 헤더를 바꾸는 센서가 남긴 상태를 되돌리는 용도. 비우면 종전대로 마지막 헤더가 유지된다.
     @SerialName("default_commands") val defaultCommands: List<String> = emptyList(),
     @SerialName("auto_connect") val autoConnect: Boolean = true,
+    // FORK (docs/FORK.md): faster polling. Logic lives in ext/obd/ObdTuning.kt.
+    @SerialName("max_idle_wait") val maxIdleWait: String = "5s",
+    @SerialName("fast_init") val fastInit: Boolean = false,
+    @SerialName("response_count") val responseCount: Boolean = false,
+    @SerialName("mode01_timeout") val mode01Timeout: String = "300ms",
+    @SerialName("mode01_retries") val mode01Retries: Int = 1,
 )
 
 @Serializable

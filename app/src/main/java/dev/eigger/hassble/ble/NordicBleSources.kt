@@ -1,7 +1,6 @@
 package dev.eigger.hassble.ble
 
 import android.annotation.SuppressLint
-import android.bluetooth.BluetoothAdapter
 import android.content.Context
 import android.content.pm.PackageManager
 import android.util.Log
@@ -12,6 +11,8 @@ import dev.eigger.hassble.config.Source
 import dev.eigger.hassble.config.SourceField
 import dev.eigger.hassble.config.parseDurationMs
 import dev.eigger.hassble.decode.ObdResponseParser
+import dev.eigger.hassble.ext.obd.ObdMetrics
+import dev.eigger.hassble.ext.obd.ObdTuning
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import java.io.IOException
@@ -784,6 +785,7 @@ class NordicGattNotifySource(
 class NordicElm327Source(
     private val context: Context,
     private val onLinkStatus: (DeviceLinkStatus) -> Unit = {},
+    private val metrics: ObdMetrics = ObdMetrics(), // FORK: throughput counters (ext/obd)
 ) : Elm327Source {
     private val activeConnections = java.util.concurrent.ConcurrentHashMap<String, ClientBleGatt>()
     private val deviceMutexes = java.util.concurrent.ConcurrentHashMap<String, Mutex>()
@@ -877,6 +879,7 @@ class NordicElm327Source(
     ) {
         val obd = device.obd ?: return
         val txDelayMs = parseDurationMs(obd.txDelay, 50L)
+        val maxIdleWaitMs = ObdTuning.maxIdleWaitMs(obd) // FORK
         val serviceUuidStr = obd.serviceUuid
         val txCharUuidStr = obd.txCharUuid
         val rxCharUuidStr = obd.rxCharUuid
@@ -935,6 +938,7 @@ class NordicElm327Source(
 
             val txQueue = ArrayDeque<TxItem>()
             for (cmd in Elm327Source.BASE_INIT) txQueue.add(TxItem(cmd))
+            for (cmd in ObdTuning.fastInitCommands(obd)) txQueue.add(TxItem(cmd)) // FORK
             for (cmd in obd.initCommands) {
                 if (!isDuplicateInit(cmd)) txQueue.add(TxItem(cmd))
             }
@@ -968,11 +972,12 @@ class NordicElm327Source(
                             "device=${device.id}, cmd=${item.cmd}" +
                                 (item.pollTarget?.let { " (${it.sensor.key})" } ?: ""),
                         )
-                        val resp = sendCommand(device.id, txChar, item.cmd)
+                        val resp = sendCommand(device.id, txChar, item.cmd, ObdTuning.timing(item.cmd, obd)) // FORK
                         lastTxAtMs = System.currentTimeMillis()
 
                         if (!elmReady && item.pollTarget == null && txQueue.isEmpty()) {
                             elmReady = true
+                            metrics.startSession(device.id) // FORK
                             lastGoodOrReadyMs = System.currentTimeMillis()
                             onLinkStatus(DeviceLinkStatus(device.id, DeviceLinkState.Polling, mac))
                             Log.d(TAG, "OBD dongle ready for ${device.id}")
@@ -985,6 +990,7 @@ class NordicElm327Source(
                             // 값이 안 나오는 이유를 로그만 보고 구분할 수 있어야 한다:
                             // 무응답(NO DATA·타임아웃)인지, ECU가 명시적으로 거부한 것인지.
                             val negative = hex?.let { ObdResponseParser.explainNegativeResponse(it) }
+                            metrics.record(device.id, key, ObdMetrics.classify(resp, hex, negative)) // FORK
                             if (hex == null || negative != null) {
                                 failedSinceGood.add(key)
                                 val quietMs = System.currentTimeMillis() - lastGoodOrReadyMs
@@ -1035,7 +1041,9 @@ class NordicElm327Source(
                                     pre.forEach { txQueue.add(TxItem(it)) }
                                     currentPreCommands = pre
                                 }
-                                txQueue.add(TxItem("${sensor.mode}${sensor.pid}", target))
+                                txQueue.add(
+                                    TxItem(ObdTuning.pollCommand(sensor.mode, sensor.pid.orEmpty(), obd.responseCount), target), // FORK
+                                )
                                 target.nextPollAtMs = now + parseDurationMs(sensor.updateInterval, 60_000L)
                                 collectIdx = (collectIdx + i + 1) % n
                                 scheduled = true
@@ -1047,7 +1055,7 @@ class NordicElm327Source(
                             // 깨어나면(60s 주기 센서라도 초당 100번) 드라이브 내내 CPU가
                             // 딥슬립에 못 들어가 배터리를 크게 갉아먹는다. nextPollAtMs는
                             // 이 루프 밖에서 바뀌지 않으므로 안전하게 최솟값까지 잘 수 있다.
-                            delay(computeIdleWaitMs(targets.map { it.nextPollAtMs }, now))
+                            delay(computeIdleWaitMs(targets.map { it.nextPollAtMs }, now, maxIdleWaitMs)) // FORK
                         }
                     } else {
                         delay(POLL_LOOP_MS)
@@ -1066,35 +1074,37 @@ class NordicElm327Source(
         deviceId: String,
         txChar: ClientBleGattCharacteristic,
         cmd: String,
+        timing: ObdTuning.Timing,
     ): String? {
         val mutex = deviceMutexes.getOrPut(deviceId) { Mutex() }
         return mutex.withLock {
-            // 직전 명령이 타임아웃된 뒤 늦게 도착한 조각이 남아 있으면 이번 응답 앞에 붙는다.
-            rxBuffers[deviceId]?.let { synchronized(it) { it.setLength(0) } }
-            val deferred = CompletableDeferred<String>()
-            pendingDeferreds[deviceId] = deferred
             val payload = (cmd + "\r").toByteArray(Charsets.US_ASCII)
-            // mode 21/22 블록 응답은 60바이트를 넘기도 한다. 명령 길이로는 길이를 알 수 없으니
-            // AT 명령만 짧게 잡고 나머지 데이터 요청은 넉넉한 쪽을 쓴다.
-            val timeoutMs = if (cmd.trim().uppercase().startsWith("AT")) {
-                SINGLE_FRAME_TIMEOUT_MS
-            } else {
-                MULTIFRAME_TIMEOUT_MS
-            }
+            // FORK: the timeout and the retry count come from ObdTuning.timing (AT, mode 01, other).
+            var attempt = 0
+            var resp: String?
+            while (true) {
+                // 직전 명령이 타임아웃된 뒤 늦게 도착한 조각이 남아 있으면 이번 응답 앞에 붙는다.
+                // FORK: each retry clears the buffer too, so a late answer to the first try is dropped.
+                rxBuffers[deviceId]?.let { synchronized(it) { it.setLength(0) } }
+                val deferred = CompletableDeferred<String>()
+                pendingDeferreds[deviceId] = deferred
+                try {
+                    txChar.write(DataByteArray(payload), BleWriteType.NO_RESPONSE)
+                } catch (e: CancellationException) {
+                    pendingDeferreds.remove(deviceId)
+                    throw e
+                } catch (e: Exception) {
+                    pendingDeferreds.remove(deviceId)
+                    Log.w(TAG, "OBD write error — connection likely lost: ${e.message}")
+                    throw IOException("BLE write failed: ${e.message}", e)
+                }
 
-            try {
-                txChar.write(DataByteArray(payload), BleWriteType.NO_RESPONSE)
-            } catch (e: CancellationException) {
+                resp = withTimeoutOrNull(timing.timeoutMs) { deferred.await() }
                 pendingDeferreds.remove(deviceId)
-                throw e
-            } catch (e: Exception) {
-                pendingDeferreds.remove(deviceId)
-                Log.w(TAG, "OBD write error — connection likely lost: ${e.message}")
-                throw IOException("BLE write failed: ${e.message}", e)
+                if (resp != null || attempt >= timing.retries) break
+                attempt++
+                metrics.recordRetry(deviceId)
             }
-
-            val resp = withTimeoutOrNull(timeoutMs) { deferred.await() }
-            pendingDeferreds.remove(deviceId)
             resp
         }
     }
@@ -1161,11 +1171,11 @@ class NordicElm327Source(
         // 자도 되지만, 혹시 모를 지연을 대비해 5초를 넘기지는 않는다.
         private const val MAX_IDLE_WAIT_MS = 5_000L
 
-        /** 가장 빨리 준비될 센서까지 몇 ms 자야 하는지. [POLL_LOOP_MS, MAX_IDLE_WAIT_MS]로 제한. */
-        fun computeIdleWaitMs(nextPollAtMs: List<Long>, now: Long): Long =
-            (nextPollAtMs.min() - now).coerceIn(POLL_LOOP_MS, MAX_IDLE_WAIT_MS)
-
-        private const val SINGLE_FRAME_TIMEOUT_MS = 2_000L
-        private const val MULTIFRAME_TIMEOUT_MS = 5_000L
+        /**
+         * 가장 빨리 준비될 센서까지 몇 ms 자야 하는지. [POLL_LOOP_MS, maxWaitMs]로 제한.
+         * FORK: maxWaitMs is configurable (`obd.max_idle_wait`). Default is the upstream value.
+         */
+        fun computeIdleWaitMs(nextPollAtMs: List<Long>, now: Long, maxWaitMs: Long = MAX_IDLE_WAIT_MS): Long =
+            (nextPollAtMs.min() - now).coerceIn(POLL_LOOP_MS, maxOf(maxWaitMs, POLL_LOOP_MS))
     }
 }
