@@ -10,10 +10,8 @@ android {
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "dev.eigger.hassble"
-        // FORK: install next to the original app. See docs/FORK.md.
-        applicationIdSuffix = ".fork"
-        manifestPlaceholders["appLabel"] = "HassBle Fork"
+        // FORK: own application id, so it installs next to the original app. See docs/FORK.md.
+        applicationId = "dev.alenoi.harapidble"
         minSdk = 26
         targetSdk = 35
         versionCode = 92

@@ -1,7 +1,9 @@
-# HassBle Fork
+# HA Rapid BLE (fork of HassBle)
 
 This fork adds faster OBD polling, trip logging and road roughness scoring.
-It installs next to the original app (`applicationIdSuffix ".fork"`, label "HassBle Fork").
+It installs next to the original app: `applicationId = "dev.alenoi.harapidble"` (set directly, not as a suffix) and `app_name = "HA Rapid BLE"`.
+The `namespace` and the Kotlin package stay `dev.eigger.hassble`, so upstream merges stay easy.
+Decision of the project owner (changed in P0 after the first PR push).
 
 ## Rules
 
@@ -16,9 +18,10 @@ Line numbers are for the P1 state. The `FORK` comment is the stable marker.
 
 | File | Line | Hook |
 |---|---|---|
-| `app/build.gradle.kts` | 14 | `applicationIdSuffix ".fork"` and `appLabel` placeholder |
-| `app/src/main/AndroidManifest.xml` | 46 | `android:label="${appLabel}"` |
-| `.github/workflows/pr-checks.yml` | 3, end | No branch filter. Step "Upload Debug APK" (artifact `hassble-fork-debug-apk`) |
+| `app/build.gradle.kts` | 13 | `applicationId = "dev.alenoi.harapidble"` |
+| `app/src/main/AndroidManifest.xml` | 46 | `android:label="@string/app_name"` (was a fixed text) |
+| `app/src/main/res/values/strings.xml`, `values-ko/strings.xml` | 3 | `app_name` is "HA Rapid BLE" |
+| `.github/workflows/pr-checks.yml` | 3, end | No branch filter. Step "Upload Debug APK" (artifact `ha-rapid-ble-debug-apk`) |
 | `config/Config.kt` | 16 | `GatewayConfig.ext: ExtConfig` (the strict YAML parser needs a real field) |
 | `config/Config.kt` | 105 | Five new optional keys in `ObdConfig` |
 | `service/BleGatewayService.kt` | 92 | Field `ext = ExtHost(scope)` |
