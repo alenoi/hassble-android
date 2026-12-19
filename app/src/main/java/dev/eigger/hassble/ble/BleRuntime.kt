@@ -75,6 +75,8 @@ class BleRuntime(
     private val onSetAutoConnect: (String, Boolean) -> Unit = { _, _ -> },
     /** 처리 오류 로그가 남을 때(새 종류 첫 발생·반복 N회마다). 서비스가 알림의 오류 건수를 갱신한다. */
     private val onPipelineError: () -> Unit = {},
+    /** FORK: every decoded sensor value, before the publish filter (deviceId, sensor key, value). */
+    private val onDecodedValue: (String, String, Any) -> Unit = { _, _, _ -> },
 ) {
     private val json = Json { ignoreUnknownKeys = true }
     private var scanJob: Job? = null
@@ -914,6 +916,7 @@ class BleRuntime(
             if (s.accuracyDecimals == 0) "%.0f".format(java.util.Locale.ROOT, value).toLong()
             else "%.${s.accuracyDecimals}f".format(java.util.Locale.ROOT, value).toDouble()
         } else value
+        onDecodedValue(d.id, s.key, rounded) // FORK
         val entityUid = uid(instanceId, s.key)
         val filter = filters[entityUid] ?: return  // not declared (validation error or not enabled)
         val published = filter.allow(rounded)

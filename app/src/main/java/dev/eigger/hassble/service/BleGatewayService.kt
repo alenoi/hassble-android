@@ -88,7 +88,8 @@ class BleGatewayService : Service() {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default + coroutineExceptionHandler)
     private var ws: HaWsClient? = null
-    private val ext = dev.eigger.hassble.ext.ExtHost(scope) // FORK: all fork code hangs off this object
+    // FORK: all fork code hangs off this object
+    private val ext = dev.eigger.hassble.ext.ExtHost(this, scope, ::addLocationForegroundType)
     @Volatile private var runtime: BleRuntime? = null
     private var networkCallback: android.net.ConnectivityManager.NetworkCallback? = null
     private var wakeLock: PowerManager.WakeLock? = null
@@ -617,6 +618,7 @@ class BleGatewayService : Service() {
                         .filter { it.profileId != status.profileId } + status
                     updateWakeLock()
                     LiveEventLogger.log(LogType.LINK, "device=${status.profileId}, state=${status.state}")
+                    ext.onLinkStatus(status) // FORK
                     ws?.let { client ->
                         if (client.connectionState.value == ConnectionState.Connected) {
                             val isConnected = status.state.isLinkUp()
@@ -663,6 +665,7 @@ class BleGatewayService : Service() {
                         }
                     },
                     onLinkStatus = onLinkStatus,
+                    onDecodedValue = ext::onDecodedValue, // FORK
                     onSetAutoConnect = { id, enabled ->
                         scope.launch { repository.setAutoConnectDisabled(id, !enabled) }
                     },
@@ -854,6 +857,24 @@ class BleGatewayService : Service() {
         val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as? android.net.ConnectivityManager ?: return
         cm.unregisterNetworkCallback(cb)
         networkCallback = null
+    }
+
+    /**
+     * FORK: the trip log needs the location type on the running foreground service.
+     * A failure (no permission, Android restriction) only means no GPS in the background.
+     */
+    private fun addLocationForegroundType() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return
+        runCatching {
+            ServiceCompat.startForeground(
+                this,
+                NOTIF_ID,
+                buildNotification(),
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE or ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION,
+            )
+        }.onFailure { e ->
+            LiveEventLogger.log(LogType.LINK, "trip: foreground location type failed: ${e.javaClass.simpleName}")
+        }
     }
 
     private fun updateNotification() {
