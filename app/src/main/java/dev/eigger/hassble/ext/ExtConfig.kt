@@ -10,6 +10,7 @@ import kotlinx.serialization.Serializable
 @Serializable
 data class ExtConfig(
     val obd: ExtObdConfig = ExtObdConfig(),
+    val trip: ExtTripConfig = ExtTripConfig(),
 )
 
 /** OBD throughput diagnostics (ext/obd/ObdMetrics.kt). */
@@ -20,3 +21,33 @@ data class ExtObdConfig(
     /** Time between two publications. Values below 10 s are raised to 10 s. */
     @SerialName("metrics_interval") val metricsInterval: String = "10s",
 )
+
+/** GPS trip log (ext/trip). Off by default. */
+@Serializable
+data class ExtTripConfig(
+    val enabled: Boolean = false,
+    /** Id of the car. It names the HA device and the position entity. */
+    @SerialName("car_id") val carId: String = "rapid",
+    /** Id of the OBD device that starts and stops the trip. Null means any OBD device. */
+    val device: String? = null,
+    /** Time between two positions sent to HA. Values below 1 s are raised to 1 s. */
+    @SerialName("publish_interval") val publishInterval: String = "10s",
+    /** Send the live position to HA as a device tracker. */
+    @SerialName("publish_position") val publishPosition: Boolean = true,
+    /** Number of newest trips that stay on the phone. */
+    @SerialName("keep_files") val keepFiles: Int = 50,
+    /** Time the OBD link may stay down before the trip ends. */
+    @SerialName("stop_grace") val stopGrace: String = "30s",
+    /** Sensor key in the YAML for each OBD column of the CSV. */
+    @SerialName("obd_keys") val obdKeys: Map<String, String> = DEFAULT_OBD_KEYS,
+) {
+    companion object {
+        val DEFAULT_OBD_KEYS = mapOf(
+            "speed" to "speed",
+            "rpm" to "rpm",
+            "throttle" to "throttle",
+            "load" to "load",
+            "map" to "map",
+        )
+    }
+}
