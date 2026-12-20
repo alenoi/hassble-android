@@ -81,11 +81,19 @@ jobs:
           DEBUG_KEYSTORE_B64: ${{ secrets.DEBUG_KEYSTORE_B64 }}
         run: |
           if [ -z "$DEBUG_KEYSTORE_B64" ]; then echo "::error::DEBUG_KEYSTORE_B64 secret missing"; exit 1; fi
-          mkdir -p ~/.android
-          echo "$DEBUG_KEYSTORE_B64" | base64 -d > ~/.android/debug.keystore
+          echo "$DEBUG_KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/debug.keystore"
+          echo "DEBUG_KEYSTORE_FILE=$RUNNER_TEMP/debug.keystore" >> "$GITHUB_ENV"
 
       - name: Assemble Debug APK
         run: ./gradlew assembleDebug
+
+      # Fork: fail the build when the APK is not signed with the fixed key.
+      - name: Verify Debug APK Signer
+        run: |
+          APKSIGNER=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)
+          "$APKSIGNER" verify --print-certs app/build/outputs/apk/debug/*.apk | tee signer.txt
+          grep -qi "SHA-256 digest: 7ff73cf223c3896155f87c579f8c4003002702dc561b5fa3984c76375b11ef0d" signer.txt \
+            || { echo "::error::debug APK not signed with the fixed key"; exit 1; }
 
       - name: Upload Debug APK
         uses: actions/upload-artifact@v7

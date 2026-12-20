@@ -19,6 +19,15 @@ android {
     }
 
     signingConfigs {
+        // FORK: CI signs debug APKs with one fixed key, so a new APK updates the installed app.
+        getByName("debug") {
+            System.getenv("DEBUG_KEYSTORE_FILE")?.let {
+                storeFile = file(it)
+                storePassword = "android"
+                keyAlias = "androiddebugkey"
+                keyPassword = "android"
+            }
+        }
         create("release") {
             val keystoreFile = System.getenv("KEYSTORE_FILE")
             val keystorePass = System.getenv("KEYSTORE_PASS")
