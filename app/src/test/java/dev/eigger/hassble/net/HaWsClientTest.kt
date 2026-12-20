@@ -175,6 +175,7 @@ class HaWsClientTest {
             gatewayName = "Gateway 1",
             scope = scope,
         )
+        client.sendStates(listOf("sensor.temp" to 25.0)) // queued: the client is not connected yet
         var cancelled = false
         val oldSocket = object : WebSocket {
             override fun cancel() { cancelled = true }
@@ -192,7 +193,6 @@ class HaWsClientTest {
         getPrivateField(client, "reconnectDelayMs").setLong(client, 30_000L)
         val connectGen = getPrivateField(client, "connectGen").get(client) as java.util.concurrent.atomic.AtomicLong
         val genBefore = connectGen.get()
-        client.sendStates(listOf("sensor.temp" to 25.0))
 
         client.forceReconnect()
 
