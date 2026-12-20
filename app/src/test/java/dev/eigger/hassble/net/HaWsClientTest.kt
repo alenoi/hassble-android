@@ -167,6 +167,61 @@ class HaWsClientTest {
     }
 
     @Test
+    fun `forceReconnect drops a Connected socket, resets backoff and schedules the reconnect`() {
+        val client = HaWsClient(
+            baseUrl = "http://invalid url:8123:not:valid",
+            token = "dummy_token",
+            gatewayId = "gw1",
+            gatewayName = "Gateway 1",
+            scope = scope,
+        )
+        var cancelled = false
+        val oldSocket = object : WebSocket {
+            override fun cancel() { cancelled = true }
+            override fun close(code: Int, reason: String?): Boolean = true
+            override fun queueSize(): Long = 0L
+            override fun request(): okhttp3.Request = okhttp3.Request.Builder().url("http://localhost").build()
+            override fun send(text: String): Boolean = true
+            override fun send(bytes: okio.ByteString): Boolean = true
+        }
+        @Suppress("UNCHECKED_CAST")
+        val stateFlow = getPrivateField(client, "_connectionState")
+            .get(client) as kotlinx.coroutines.flow.MutableStateFlow<ConnectionState>
+        stateFlow.value = ConnectionState.Connected
+        getPrivateField(client, "ws").set(client, oldSocket)
+        getPrivateField(client, "reconnectDelayMs").setLong(client, 30_000L)
+        val connectGen = getPrivateField(client, "connectGen").get(client) as java.util.concurrent.atomic.AtomicLong
+        val genBefore = connectGen.get()
+        client.sendStates(listOf("sensor.temp" to 25.0))
+
+        client.forceReconnect()
+
+        assertTrue("Old socket must be cancelled", cancelled)
+        assertEquals("Late callbacks of the old socket must become stale", genBefore + 1, connectGen.get())
+        assertEquals(ConnectionState.Disconnected, client.connectionState.value)
+        assertEquals(null, getPrivateField(client, "ws").get(client))
+        assertEquals("Backoff must restart at 500 ms", 500L, getPrivateField(client, "reconnectDelayMs").getLong(client))
+        val job = getPrivateField(client, "reconnectJob").get(client) as? Job
+        assertTrue("Reconnect must wait for its short delay, not run at once", job?.isActive == true)
+        assertEquals("Offline queue must survive", 1, client.pendingMessageCount)
+        client.close()
+    }
+
+    @Test
+    fun `forceReconnect after close does nothing`() {
+        val client = HaWsClient(
+            baseUrl = "http://127.0.0.1:8123",
+            token = "dummy_token",
+            gatewayId = "gw1",
+            gatewayName = "Gateway 1",
+            scope = scope,
+        )
+        client.close()
+        client.forceReconnect()
+        assertEquals(null, getPrivateField(client, "reconnectJob").get(client))
+    }
+
+    @Test
     fun `Listener processes failure even if callback arrives before ws field assignment`() {
         val client = HaWsClient(
             baseUrl = "http://127.0.0.1:8123",
@@ -292,7 +347,7 @@ class HaWsClientTest {
             "Dispatcher should be shared with ConfigLoader.sharedHttpClient",
             clientHttp.dispatcher === dev.eigger.hassble.config.ConfigLoader.sharedHttpClient.dispatcher,
         )
-        assertEquals(30_000, clientHttp.pingIntervalMillis)
+        assertEquals(10_000, clientHttp.pingIntervalMillis)
     }
 }
 

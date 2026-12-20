@@ -70,7 +70,7 @@ class HaWsClient(
         // 5초는 라디오를 절전 상태로 못 내려가게 만들 만큼 잦다(하루 종일, OBD 동작 여부와
         // 무관하게). 30초는 대부분의 통신사 NAT idle timeout보다 짧으면서 웨이크업 빈도를
         // 1/6로 줄인다.
-        .pingInterval(30, java.util.concurrent.TimeUnit.SECONDS)
+        .pingInterval(10, java.util.concurrent.TimeUnit.SECONDS) // FORK: 30 s -> 10 s, a dead socket after a network switch shows sooner
         .build(),
 ) {
     private val json = Json {
@@ -162,13 +162,14 @@ class HaWsClient(
         close()
     }
 
-    fun reconnectImmediately() {
+    fun reconnectImmediately(delayMs: Long = 0L) { // FORK: delayMs
         if (isClosedManually) return
         if (_connectionState.value == ConnectionState.Disconnected) {
             reconnectJob?.cancel()
             reconnectJob = null
             reconnectDelayMs = 500L
             val job = scope.launch(start = CoroutineStart.LAZY) {
+                if (delayMs > 0) delay(delayMs) // FORK
                 if (!refreshToken.isNullOrBlank() && HaAuthHelper.isTokenExpiringSoon(token)) {
                     val result = withContext(Dispatchers.IO) {
                         HaAuthHelper.refreshAccessToken(baseUrl, refreshToken)
@@ -185,6 +186,31 @@ class HaWsClient(
             reconnectJob = job
             job.start()
         }
+    }
+
+    /**
+     * FORK: the default network changed. The old socket may be half-open and still look Connected,
+     * so drop it and reconnect after [FORCE_RECONNECT_DELAY_MS]. Backoff restarts at 500 ms.
+     * The offline queue stays: it is flushed after the new connection is up.
+     */
+    fun forceReconnect() {
+        if (isClosedManually) return
+        if (_connectionState.value != ConnectionState.Disconnected) {
+            // New generation: late callbacks of the old socket are ignored.
+            connectGen.incrementAndGet()
+            reconnectJob?.cancel()
+            reconnectJob = null
+            bridgeTimeoutJob?.cancel()
+            resubscribeJob?.cancel()
+            connectMessageId = null
+            missedResubscribes.set(0)
+            resubscribePending.set(false)
+            _connectionState.value = ConnectionState.Disconnected
+            val old = ws
+            ws = null
+            old?.cancel()
+        }
+        reconnectImmediately(FORCE_RECONNECT_DELAY_MS)
     }
 
     // FORK (docs/FORK.md): REST access for the fault report upload (ext/diag).
@@ -607,4 +633,7 @@ private const val BRIDGE_TIMEOUT_MS = 15_000L
 /** 재구독 주기(60s)보다 짧아야 다음 재구독 전에 판정된다. */
 private const val RESUBSCRIBE_TIMEOUT_MS = 45_000L
 private const val RESUBSCRIBE_MISSES_BEFORE_RECONNECT = 2
+
+// FORK: pause before the reconnect that follows a default-network change.
+private const val FORCE_RECONNECT_DELAY_MS = 500L
 private const val DROP_LOG_EVERY = 100L

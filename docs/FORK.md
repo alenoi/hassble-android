@@ -29,7 +29,8 @@ Line numbers are for the P4 state. P3 adds no hook in an upstream file: it works
 | `service/BleGatewayService.kt` | 450 | `ext.attach(ws)` |
 | `service/BleGatewayService.kt` | 461 | `ext.onBridgeConnected()` |
 | `service/BleGatewayService.kt` | 622 | P2: `ext.onLinkStatus(status)` starts and stops the trip |
-| `service/BleGatewayService.kt` | 644, 646 | `ext.onConfig(config)`. `ext.obdMetrics` and (P4) `ext.diag` go to `NordicElm327Source` |
+| `service/BleGatewayService.kt` | 608 | `ext.onConfig(config)` runs on every successful config load (before the `runtime == null` block), so a later reload reaches the controllers |
+| `service/BleGatewayService.kt` | 649 | `ext.obdMetrics` and (P4) `ext.diag` go to `NordicElm327Source` |
 | `service/BleGatewayService.kt` | 668 | P2: `onDecodedValue = ext::onDecodedValue` (BleRuntime parameter) |
 | `service/BleGatewayService.kt` | 779 | `ext.stop()` |
 | `service/BleGatewayService.kt` | 863 |
@@ -42,7 +43,10 @@ Line numbers are for the P4 state. P3 adds no hook in an upstream file: it works
 | `ble/NordicBleSources.kt` | 993, 1018 | `metrics.startSession`, `metrics.record` |
 | `ble/NordicBleSources.kt` | 966, 994, 1004 | P4: `diagEngine` opens at the first ready state. The answer of a diagnostic request skips the sensor logic |
 | `ble/NordicBleSources.kt` | 1058, 1096, 1100, 1107 | P4: `diagEngine.next` when the queue is empty. Idle wait counts its due time and ends early on a request. `closeSession` in `finally` |
-| `net/HaWsClient.kt` | 190, 196 | P4: `restBaseUrl()` and `freshToken()` for the report upload |
+| `net/HaWsClient.kt` | 73 | `pingInterval` 30 s to 10 s (dead socket after a network switch) |
+| `net/HaWsClient.kt` | 165, 172, 192 | `reconnectImmediately(delayMs)` and `forceReconnect()`: drop a Connected socket and reconnect after 500 ms. Used on a default-network change |
+| `service/BleGatewayService.kt` | 842 | `registerNetworkCallback` uses `registerDefaultNetworkCallback`, `ext/DefaultNetworkTracker` decides when to call `forceReconnect()` |
+| `net/HaWsClient.kt` | 216, 222 | P4: `restBaseUrl()` and `freshToken()` for the report upload |
 | `ext/ExtHost.kt` | all | P4: `diag` (`DiagController`) joins `attach`, `onConfig`, `onBridgeConnected`, `onDecodedValue`, `stop` |
 | `ble/NordicBleSources.kt` | 1082 | `ObdTuning.pollCommand` (response count digit) |
 | `ble/NordicBleSources.kt` | 1096, 1219 | `computeIdleWaitMs` has a `maxWaitMs` parameter (default is the upstream 5 s) |
