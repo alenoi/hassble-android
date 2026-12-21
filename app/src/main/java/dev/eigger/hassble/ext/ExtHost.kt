@@ -3,6 +3,7 @@ package dev.eigger.hassble.ext
 import android.content.Context
 import dev.eigger.hassble.ble.DeviceLinkStatus
 import dev.eigger.hassble.config.GatewayConfig
+import dev.eigger.hassble.ext.diag.DiagController
 import dev.eigger.hassble.ext.obd.ObdMetrics
 import dev.eigger.hassble.ext.obd.ObdMetricsPublisher
 import dev.eigger.hassble.ext.sensors.SensorsController
@@ -22,11 +23,15 @@ class ExtHost(context: Context, scope: CoroutineScope, addLocationType: () -> Un
     private val sensors = SensorsController(context)
     private val trip = TripController(context, scope, addLocationType, sensors)
 
+    /** The poll loop of NordicElm327Source opens its diagnostic session here. */
+    val diag = DiagController(context, scope)
+
     /** The HA client changed (new connection settings) or was removed. */
     fun attach(ws: HaWsClient?) {
         obdPublisher.attach(ws)
         trip.attach(ws)
         sensors.attach(ws)
+        diag.attach(ws)
     }
 
     /** A config was applied. */
@@ -34,6 +39,7 @@ class ExtHost(context: Context, scope: CoroutineScope, addLocationType: () -> Un
         obdPublisher.configure(config.devices, config.ext.obd)
         trip.configure(config)
         sensors.configure(config)
+        diag.configure(config)
     }
 
     /** The bridge (re)connected: HA needs the declarations again. */
@@ -41,6 +47,7 @@ class ExtHost(context: Context, scope: CoroutineScope, addLocationType: () -> Un
         obdPublisher.redeclare()
         trip.redeclare()
         sensors.redeclare()
+        diag.redeclare()
     }
 
     /** Link state of any device changed. */
@@ -51,10 +58,12 @@ class ExtHost(context: Context, scope: CoroutineScope, addLocationType: () -> Un
     /** One decoded sensor value, before the publish filter. */
     fun onDecodedValue(deviceId: String, key: String, value: Any?) {
         trip.onValue(deviceId, key, value)
+        diag.onValue(deviceId, key, value)
     }
 
     fun stop() {
         obdPublisher.stop()
         trip.stop()
+        diag.stop()
     }
 }

@@ -603,6 +603,10 @@ class BleGatewayService : Service() {
             repository.updateKnownDeviceIds(newConfigIds)
             repository.initAutoConnectFromConfig(config.devices)
 
+            // FORK: every successful load, not only the first one. A later reload (new git URL)
+            // must reach the trip, sensors, diag and OBD metrics controllers too.
+            ext.onConfig(config)
+
             if (runtime == null) {
                 // WS보다 config 로드가 먼저 끝나는 경우(sticky 재시작 직후의 reload 등)가 있다.
                 // 예전에는 여기서 ws!!로 NPE가 나 프로세스째 죽었다. WS가 준비되면
@@ -641,9 +645,8 @@ class BleGatewayService : Service() {
                 val gattSource = dev.eigger.hassble.ble.NordicGattNotifySource(
                     this@BleGatewayService, scope, onLinkStatus,
                 )
-                ext.onConfig(config) // FORK
                 val obdSource = dev.eigger.hassble.ble.NordicElm327Source(
-                    this@BleGatewayService, onLinkStatus, ext.obdMetrics, // FORK
+                    this@BleGatewayService, onLinkStatus, ext.obdMetrics, ext.diag, // FORK
                 )
                 val advertiser = dev.eigger.hassble.ble.AndroidBleAdvertiser(this@BleGatewayService, scope)
                 runtime = BleRuntime(
@@ -836,17 +839,21 @@ class BleGatewayService : Service() {
 
     private fun registerNetworkCallback() {
         val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as? android.net.ConnectivityManager ?: return
+        // FORK: default-network callback. A switch (Wi-Fi to mobile) forces a reconnect even when the
+        // old socket still looks Connected. The tracker skips the first callback and repeats.
+        val tracker = dev.eigger.hassble.ext.DefaultNetworkTracker<android.net.Network>()
         val cb = object : android.net.ConnectivityManager.NetworkCallback() {
             override fun onAvailable(network: android.net.Network) {
-                ws?.reconnectImmediately()
+                if (tracker.onAvailable(network)) ws?.forceReconnect()
+            }
+
+            override fun onLost(network: android.net.Network) {
+                if (tracker.onLost(network)) ws?.forceReconnect()
             }
         }
         try {
-            val request = android.net.NetworkRequest.Builder()
-                .addCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET)
-                .build()
             networkCallback = cb
-            cm.registerNetworkCallback(request, cb)
+            cm.registerDefaultNetworkCallback(cb)
         } catch (e: Exception) {
             android.util.Log.w("BleGatewayService", "Failed to register network callback: ${e.message}")
         }
@@ -913,7 +920,7 @@ class BleGatewayService : Service() {
             contentText
         }
         return NotificationCompat.Builder(this, CHANNEL_ID)
-            .setContentTitle("HassBle")
+            .setContentTitle(getString(R.string.app_name)) // FORK: was "HassBle"
             .setContentText(text)
             .setSmallIcon(android.R.drawable.stat_sys_data_bluetooth)
             .setContentIntent(openIntent)

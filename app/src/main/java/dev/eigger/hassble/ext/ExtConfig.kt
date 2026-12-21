@@ -12,6 +12,7 @@ data class ExtConfig(
     val obd: ExtObdConfig = ExtObdConfig(),
     val trip: ExtTripConfig = ExtTripConfig(),
     val sensors: ExtSensorsConfig = ExtSensorsConfig(),
+    val diag: ExtDiagConfig = ExtDiagConfig(),
 )
 
 /** OBD throughput diagnostics (ext/obd/ObdMetrics.kt). */
@@ -68,4 +69,49 @@ data class ExtSensorsConfig(
     @SerialName("min_speed_kmh") val minSpeedKmh: Double = 15.0,
     /** Score = rms / speed^k, with speed in m/s. */
     @SerialName("speed_exponent") val speedExponent: Double = 1.0,
+)
+
+/**
+ * Diagnostics (ext/diag): PID discovery, mode 22 DIDs, fault codes, report and clear.
+ * Off by default. Every command goes through the poll loop of the OBD device.
+ */
+@Serializable
+data class ExtDiagConfig(
+    val enabled: Boolean = false,
+    /** Id of the OBD device that gets the diagnostics. Null means every OBD device. */
+    val device: String? = null,
+    /** Find the supported mode 01 PIDs and publish those that are not polled fast. */
+    @SerialName("discover_pids") val discoverPids: Boolean = true,
+    /** Time between two reads of one discovered PID. Minimum 5 s. */
+    @SerialName("pid_interval") val pidInterval: String = "30s",
+    /** Time between two reads of one DID. Minimum 5 s. */
+    @SerialName("did_interval") val didInterval: String = "60s",
+    /** Smallest time between two slow requests. The fast polling gets the rest of the time. */
+    @SerialName("min_gap") val minGap: String = "1s",
+    /** Time between two fault code reads (modes 03, 07, 0A). Minimum 30 s. */
+    @SerialName("dtc_interval") val dtcInterval: String = "5m",
+    /** Folder in the HA media source `local`. The fault reports go there. */
+    @SerialName("report_dir") val reportDir: String = "rapid_reports",
+    /** Number of newest reports that stay on the phone. Minimum 1. */
+    @SerialName("keep_reports") val keepReports: Int = 20,
+    /** Read the VIN (mode 09 PID 02) into the report. The log never gets it. */
+    @SerialName("report_vin") val reportVin: Boolean = false,
+    /** Mode 22 data identifiers. Empty means none. */
+    val dids: List<ExtDidConfig> = emptyList(),
+)
+
+/** One mode 22 data identifier. The formula uses the bytes after `62 <did>` as a, b, c, d. */
+@Serializable
+data class ExtDidConfig(
+    /** CAN request header of the ECU, for example `7E0`. */
+    val header: String = "7E0",
+    /** Two bytes as hex, for example `147F`. */
+    val did: String,
+    /** Short id. Names the HA entity. Default is `did_<hex>`. */
+    val key: String? = null,
+    val name: String,
+    val unit: String? = null,
+    val formula: String = "a",
+    /** Decimals of the HA display. */
+    @SerialName("accuracy_decimals") val accuracyDecimals: Int? = null,
 )
