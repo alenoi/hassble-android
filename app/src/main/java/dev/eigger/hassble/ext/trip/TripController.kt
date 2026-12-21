@@ -149,6 +149,9 @@ class TripController(
         value["latitude"] = fix.lat
         value["longitude"] = fix.lon
         fix.accuracyM?.let { value["gps_accuracy"] = it.toDouble() }
+        // FORK: course (deg) and speed (m/s) like the Companion tracker, for the nav card
+        fix.bearing?.let { value["course"] = it.toDouble() }
+        fix.speedMps?.let { value["speed"] = it.toDouble() }
         client.sendStates(listOf(trackerUid() to value))
     }
 
