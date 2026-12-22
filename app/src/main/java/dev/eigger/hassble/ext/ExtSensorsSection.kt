@@ -100,7 +100,7 @@ private fun valueText(row: ExtRow): String? {
     val value = last.value ?: return null
     val text = when (value) {
         is GpsState -> gpsText(value)
-        is Double, is Float -> TripCsv.num((value as Number).toDouble(), row.info.decimals ?: 2)
+        is Double, is Float -> TripCsv.num((value as Number).toDouble(), (row.info.decimals ?: 2).coerceAtLeast(0))
         else -> value.toString()
     }
     return stringResource(R.string.sensor_value_updated, text, lastSeenText(last.updatedAtMs))

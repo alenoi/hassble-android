@@ -40,7 +40,8 @@ class CarAcceleration(private val windowMs: Long) {
         if (start == null) {
             windowStartMs = tMs
         } else if (tMs - start >= windowMs) {
-            if (count > 0) closed = Mean(sumLong / count, sumLat / count)
+            // After a gap in the samples the old window is out of date, so it is dropped.
+            if (count > 0 && tMs - start < 2 * windowMs) closed = Mean(sumLong / count, sumLat / count)
             windowStartMs = tMs
             sumLong = 0.0
             sumLat = 0.0

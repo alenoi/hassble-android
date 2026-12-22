@@ -82,6 +82,9 @@ class CarAccelerationTest {
         // The first sample after the window closes it and belongs to the next one.
         assertMean(3.0, 1.0, car.onSample(1_000, 4.0, 8.0)!!)
         assertMean(8.0, 4.0, car.onSample(2_000, 0.0, 0.0)!!)
+        // A gap of a full window: the old mean is out of date and is not published.
+        assertNull(car.onSample(5_000, 1.0, 2.0))
+        assertMean(2.0, 1.0, car.onSample(6_000, 0.0, 0.0)!!)
     }
 
     @Test
