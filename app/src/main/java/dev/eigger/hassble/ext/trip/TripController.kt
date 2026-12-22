@@ -1,6 +1,7 @@
 package dev.eigger.hassble.ext.trip
 
 import android.content.Context
+import android.os.SystemClock
 import dev.eigger.hassble.ble.DeviceLinkStatus
 import dev.eigger.hassble.ble.isLinkUp
 import dev.eigger.hassble.config.GatewayConfig
@@ -42,6 +43,9 @@ class TripController(
     private var endJob: Job? = null
     private var lastPublishMs = 0L
     private var endGeneration = 0
+
+    /** Time of the last failed start. Null: the next rpm value may try at once. */
+    private var startFailedAtMs: Long? = null
 
     /** Sensor key of the engine speed. Null: the config names none. */
     @Volatile
@@ -100,7 +104,12 @@ class TripController(
         val rpm = (value as? Number)?.toDouble() ?: return
         if (rpm <= 0.0) return
         synchronized(this) {
-            if (gate.onRpm(rpm) && recorder?.running != true) beginTrip()
+            if (!gate.onRpm(rpm) || recorder?.running == true) return
+            // rpm comes several times a second: do not repeat a failed start (no permission) each time.
+            val now = SystemClock.elapsedRealtime()
+            if (startFailedAtMs?.let { now - it < START_RETRY_MS } == true) return
+            beginTrip()
+            startFailedAtMs = if (recorder == null) now else null
         }
     }
 
@@ -221,6 +230,7 @@ class TripController(
     private companion object {
         const val DEFAULT_GRACE_MS = 30_000L
         const val DEFAULT_ENGINE_OFF_MS = 180_000L
+        const val START_RETRY_MS = 30_000L
         const val DEFAULT_PUBLISH_MS = 10_000L
         const val MIN_PUBLISH_MS = 1_000L
     }
