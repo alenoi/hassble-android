@@ -70,6 +70,8 @@ data class ExtSensorsConfig(
     @SerialName("min_speed_kmh") val minSpeedKmh: Double = 15.0,
     /** Score = rms / speed^k, with speed in m/s. */
     @SerialName("speed_exponent") val speedExponent: Double = 1.0,
+    /** Time between two longitudinal and lateral acceleration values. Values below 1 s are raised to 1 s. */
+    @SerialName("accel_publish_interval") val accelPublishInterval: String = "1s",
 )
 
 /**

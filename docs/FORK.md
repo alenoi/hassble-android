@@ -48,6 +48,9 @@ Line numbers are for the P4 state. P3 adds no hook in an upstream file: it works
 | `net/HaWsClient.kt` | 165, 172, 192 | `reconnectImmediately(delayMs)` and `forceReconnect()`: drop a Connected socket and reconnect after 500 ms. Used on a default-network change |
 | `service/BleGatewayService.kt` | 842 | `registerNetworkCallback` uses `registerDefaultNetworkCallback`, `ext/DefaultNetworkTracker` decides when to call `forceReconnect()` |
 | `net/HaWsClient.kt` | 216, 222 | P4: `restBaseUrl()` and `freshToken()` for the report upload |
+| `ui/MainActivity.kt` | 1774, 1848, 2091 | P6: `DeviceConfigCard(extExpected = ...)` and `ExtSensorsSection` under the template sensors |
+| `app/src/main/res/values/strings.xml`, `values-ko/strings.xml` | 86 | P6: `ext_sensors_title` and `ext_gps_*` |
+| `ext/ExtHost.kt` | all | P6: `stop` clears `ExtEntityStore` |
 | `ext/sensors/RoughnessEstimator.kt`, `ext/sensors/ImuRecorder.kt` | all | P5: `onDropped` callback, one log line (reason, length, speed, no position) for each closed or dropped segment |
 | `ext/ExtHost.kt` | all | P5: `TripUploader` joins `attach`, `onConfig`, `onBridgeConnected`, `onNetworkAvailable` |
 | `ext/ExtHost.kt` | all | P4: `diag` (`DiagController`) joins `attach`, `onConfig`, `onBridgeConnected`, `onDecodedValue`, `stop` |
@@ -83,6 +86,7 @@ All keys are optional. A config without them behaves like upstream.
 | `ext.sensors.segment_m` | `100` | Length of one road segment in metres |
 | `ext.sensors.min_speed_kmh` | `15` | Segments slower than this are skipped |
 | `ext.sensors.speed_exponent` | `1.0` | Score is `rms / speed^k` (speed in m/s) |
+| `ext.sensors.accel_publish_interval` | `1s` | P6: time between two car acceleration values. Minimum 1 s |
 | `ext.diag.enabled` | `false` | Turn on the diagnostics (P4). Off by default |
 | `ext.diag.device` | none | Id of the OBD device that gets the diagnostics. None means every OBD device |
 | `ext.diag.discover_pids` | `true` | Read the mode 01 support bitmaps and publish each supported PID that is not polled fast |
@@ -177,6 +181,29 @@ A diagnostic request is sent only when the fast poll queue is empty, and at most
 - Both files rotate with their trip (`keep_files`). Sensor values never go to the log.
 - Limits: the phone must stay fixed in the car, not in a hand. The first segment of a trip includes the filter warm-up.
   The score has no unit. Compare it only between trips with the same phone and the same mount.
+
+## Car acceleration (P6)
+
+- With `ext.sensors.enabled`, the trip also publishes two entities on the car device (state class `measurement`, `m/s²`).
+  HA has no device class for acceleration, so there is none.
+  - `<car_id>_accel_long` "Longitudinal acceleration": positive when the car speeds up.
+  - `<car_id>_accel_lat` "Lateral acceleration": positive when the acceleration points to the right of the car (a right turn).
+- The rotation vector turns the linear acceleration into east and north. The declination from the GPS fix corrects magnetic north.
+  The GPS course splits the vector into the two directions. Each value is the mean of one `accel_publish_interval`.
+- Only a fix with a course at 3 m/s or faster sets the direction. It holds for 10 s. After that there are no values.
+- Without a linear acceleration sensor the app uses accelerometer minus gravity. Without both, the live log says so once.
+- Limits: the phone must stay fixed in the car. The values are not in the trip files. A compass error turns part of one value into the other.
+
+## Extra sensors on the device card (P6)
+
+- The card of an OBD device has a collapsed, read-only section "Extra sensors (n)": GPS state, acceleration, road roughness,
+  knock, misfire, the other DIDs, discovered PIDs and fault codes. The throughput counters and the clear button are not in it.
+- The config promises the rows, with `–` until a value arrives. A discovered PID appears when the car reports it.
+  A DID counts as knock or misfire when its key or name has that word.
+- The GPS, acceleration and roughness rows go to the card of `ext.trip.device`. If it is not set, they go to the card of
+  `ext.diag.device`. If that is not set either, every OBD card has them.
+- The GPS row shows the state with accuracy or speed, never a position.
+- The values come from `ext/ExtEntityStore.kt` (memory only). They also show while HA is offline. A stopped service shows no values.
 
 ## Sample
 

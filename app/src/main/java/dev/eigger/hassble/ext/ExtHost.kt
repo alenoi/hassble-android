@@ -73,5 +73,6 @@ class ExtHost(context: Context, scope: CoroutineScope, addLocationType: () -> Un
         obdPublisher.stop()
         trip.stop()
         diag.stop()
+        ExtEntityStore.shared.clear()
     }
 }

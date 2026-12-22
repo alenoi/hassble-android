@@ -6,7 +6,10 @@ import dev.eigger.hassble.ble.isLinkUp
 import dev.eigger.hassble.config.GatewayConfig
 import dev.eigger.hassble.config.Source
 import dev.eigger.hassble.config.parseDurationMs
+import dev.eigger.hassble.ext.ExtCatalog
+import dev.eigger.hassble.ext.ExtEntityStore
 import dev.eigger.hassble.ext.ExtTripConfig
+import dev.eigger.hassble.ext.GpsState
 import dev.eigger.hassble.ext.sensors.SensorsController
 import dev.eigger.hassble.net.ConnectionState
 import dev.eigger.hassble.net.DeviceRef
@@ -103,6 +106,8 @@ class TripController(
         addLocationType()
         val latest = ObdLatest(cfg.obdKeys)
         val r = TripRecorder(context, latest, cfg.keepFiles) { fix ->
+            // State for the device card, without coordinates.
+            ExtEntityStore.shared.put(trackerUid(), GpsState(true, fix.accuracyM, fix.speedMps))
             publish(fix)
             sensors.onFix(fix)
         }
@@ -110,6 +115,7 @@ class TripController(
             obd = latest
             recorder = r
             lastPublishMs = 0L
+            ExtEntityStore.shared.put(trackerUid(), GpsState(hasFix = false))
             val dir = r.tripDir
             val id = r.tripId
             if (dir != null && id != null) sensors.start(dir, id)
@@ -125,10 +131,11 @@ class TripController(
         sensors.stop()
         r.stop()
         uploader.onTripEnded(id) // FORK: after the files are closed
+        ExtEntityStore.shared.put(trackerUid(), null)
         clearTracker()
     }
 
-    private fun trackerUid() = "${cfg.carId}_position"
+    private fun trackerUid() = ExtCatalog.positionUid(cfg.carId)
 
     private fun declareTracker() {
         val client = ws ?: return

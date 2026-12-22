@@ -103,16 +103,18 @@ class ExtConfigTest {
         assertEquals(100.0, d.segmentM, 0.0)
         assertEquals(15.0, d.minSpeedKmh, 0.0)
         assertEquals(1.0, d.speedExponent, 0.0)
+        assertEquals("1s", d.accelPublishInterval)
 
         val c = parse(
             "ext:\n  sensors:\n    enabled: true\n    rate_hz: 25\n    segment_m: 50\n" +
-                "    min_speed_kmh: 20\n    speed_exponent: 1.5\n" + obdDevice,
+                "    min_speed_kmh: 20\n    speed_exponent: 1.5\n    accel_publish_interval: 2s\n" + obdDevice,
         ).ext.sensors
         assertTrue(c.enabled)
         assertEquals(25, c.rateHz)
         assertEquals(50.0, c.segmentM, 0.0)
         assertEquals(20.0, c.minSpeedKmh, 0.0)
         assertEquals(1.5, c.speedExponent, 0.0)
+        assertEquals("2s", c.accelPublishInterval)
     }
 
     @Test

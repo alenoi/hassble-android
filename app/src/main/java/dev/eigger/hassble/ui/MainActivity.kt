@@ -1771,6 +1771,10 @@ private fun SensorsTabContent(
                     isAdvertising = device.id in advertisingDeviceIds,
                     onTriggerAdvertise = { onTriggerAdvertise(device.id) },
                     onStopAdvertise = { onStopAdvertise(device.id) },
+                    // FORK: the extra entities of the ext config
+                    extExpected = remember(loadedConfig, device) {
+                        dev.eigger.hassble.ext.ExtCatalog.expected(loadedConfig, device)
+                    },
                 )
             }
         }
@@ -1841,6 +1845,7 @@ private fun DeviceConfigCard(
     isAdvertising: Boolean = false,
     onTriggerAdvertise: () -> Unit = {},
     onStopAdvertise: () -> Unit = {},
+    extExpected: List<dev.eigger.hassble.ext.ExtInfo> = emptyList(), // FORK
 ) {
     val deviceSensorKeys = remember(device.id, device.sensors) {
         device.sensors.map { "${device.id}/${it.key}" }
@@ -2081,6 +2086,11 @@ private fun DeviceConfigCard(
                             }
                         }
                         Spacer(modifier = Modifier.height(12.dp))
+                    }
+
+                    // FORK: read-only list of the extra entities
+                    if (extExpected.isNotEmpty()) {
+                        dev.eigger.hassble.ext.ExtSensorsSection(device.id, extExpected, isRunning)
                     }
 
                     if (device.controls.isNotEmpty()) {

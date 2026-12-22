@@ -4,7 +4,11 @@ import android.content.Context
 import dev.eigger.hassble.config.DeviceConfig
 import dev.eigger.hassble.config.GatewayConfig
 import dev.eigger.hassble.config.Source
+import dev.eigger.hassble.ext.ExtCatalog
 import dev.eigger.hassble.ext.ExtDiagConfig
+import dev.eigger.hassble.ext.ExtEntityStore
+import dev.eigger.hassble.ext.ExtGroup
+import dev.eigger.hassble.ext.ExtInfo
 import dev.eigger.hassble.net.ConnectionState
 import dev.eigger.hassble.net.DeviceRef
 import dev.eigger.hassble.net.EntityMsg
@@ -107,25 +111,28 @@ class DiagController(
 
     // -- entities
 
-    private fun uid(deviceId: String, suffix: String) = "${deviceId}_diag_$suffix"
+    private fun uid(deviceId: String, suffix: String) = ExtCatalog.diagUid(deviceId, suffix)
 
     private fun declareAll() {
+        // Before the HA check: the device card shows this while HA is offline.
+        for (d in devices) ExtEntityStore.shared.putIfAbsent(uid(d.id, UID_CLEAR_STATUS), "idle")
         val c = ws ?: return
         for (d in devices) {
             val ref = DeviceRef(d.id, d.name)
-            fun fixed(suffix: String, name: String, platform: String, deviceClass: String? = null, stateClass: String? = null) =
+            fun fixed(suffix: String, platform: String, deviceClass: String? = null, stateClass: String? = null) =
                 c.declareEntity(
                     EntityMsg(
-                        id = 0, uniqueId = uid(d.id, suffix), platform = platform, name = name, device = ref,
+                        id = 0, uniqueId = uid(d.id, suffix), platform = platform,
+                        name = FAULT_ENTITIES[suffix] ?: CLEAR_BUTTON_NAME, device = ref,
                         deviceClass = deviceClass, stateClass = stateClass,
                     ),
                 )
-            fixed(UID_COUNT, "DTC count", "sensor", stateClass = "measurement")
-            fixed(UID_CODES, "DTC codes", "text_sensor")
-            fixed(UID_MIL, "MIL", "binary_sensor", deviceClass = "problem")
-            fixed(UID_READINESS, "Readiness monitors", "text_sensor")
-            fixed(UID_CLEAR, "Clear DTC", "button")
-            fixed(UID_CLEAR_STATUS, "Clear DTC status", "text_sensor")
+            fixed(UID_COUNT, "sensor", stateClass = "measurement")
+            fixed(UID_CODES, "text_sensor")
+            fixed(UID_MIL, "binary_sensor", deviceClass = "problem")
+            fixed(UID_READINESS, "text_sensor")
+            fixed(UID_CLEAR, "button")
+            fixed(UID_CLEAR_STATUS, "text_sensor")
             lastStates.putIfAbsent(uid(d.id, UID_CLEAR_STATUS), "idle")
             for (def in foundPids[d.id].orEmpty()) declarePid(c, d.id, d.name, def)
             for (did in settings.dids) {
@@ -147,14 +154,19 @@ class DiagController(
         c.declareEntity(
             EntityMsg(
                 id = 0, uniqueId = uid(deviceId, DiagEngine.pidKey(def.pid)), platform = "sensor",
-                name = "PID ${StdPids.hex2(def.pid)} ${def.name}", device = DeviceRef(deviceId, deviceName),
+                name = pidName(def), device = DeviceRef(deviceId, deviceName),
                 unit = def.unit, stateClass = "measurement", suggestedDisplayPrecision = def.decimals,
             ),
         )
     }
 
+    private fun pidName(def: StdPids.Def) = "PID ${StdPids.hex2(def.pid)} ${def.name}"
+
     private fun sendStates(states: List<Pair<String, Any>>) {
-        for ((k, v) in states) lastStates[k] = v
+        for ((k, v) in states) {
+            lastStates[k] = v
+            ExtEntityStore.shared.put(k, v)
+        }
         val c = ws ?: return
         if (c.connectionState.value != ConnectionState.Connected) return
         c.sendStates(states)
@@ -169,6 +181,12 @@ class DiagController(
         override fun onPidFound(def: StdPids.Def) {
             val list = foundPids.getOrPut(deviceId) { java.util.Collections.synchronizedList(ArrayList()) }
             if (list.none { it.pid == def.pid }) list += def
+            ExtEntityStore.shared.found(
+                ExtInfo(
+                    uid(deviceId, DiagEngine.pidKey(def.pid)), ExtGroup.PID, pidName(def),
+                    def.unit, def.decimals, owner = deviceId,
+                ),
+            )
             val device = devices.firstOrNull { it.id == deviceId } ?: return
             ws?.let { declarePid(it, deviceId, device.name, def) }
         }
@@ -394,7 +412,17 @@ class DiagController(
         private const val UID_READINESS = "readiness"
         private const val UID_CLEAR = "dtc_clear"
         private const val UID_CLEAR_STATUS = "dtc_clear_status"
-        private const val DEFAULT_DID_DECIMALS = 2
+        private const val CLEAR_BUTTON_NAME = "Clear DTC"
+        internal const val DEFAULT_DID_DECIMALS = 2
+
+        /** Read-only fault code entities: suffix to name. The clear button is not one of them. */
+        internal val FAULT_ENTITIES = linkedMapOf(
+            UID_COUNT to "DTC count",
+            UID_CODES to "DTC codes",
+            UID_MIL to "MIL",
+            UID_READINESS to "Readiness monitors",
+            UID_CLEAR_STATUS to "Clear DTC status",
+        )
         private const val EXEC_TIMEOUT_MS = 90_000L
         private const val MAX_FREEZE_PIDS = 60
         private const val FAST_MAX_AGE_MS = 60_000L
