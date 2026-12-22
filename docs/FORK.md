@@ -75,11 +75,12 @@ All keys are optional. A config without them behaves like upstream.
 | `ext.obd.metrics_interval` | `10s` | Time between two publications. Minimum 10 s |
 | `ext.trip.enabled` | `false` | Record trips. Off by default |
 | `ext.trip.car_id` | `rapid` | Id of the car. Names the HA device and the entity `<car_id>_position` |
-| `ext.trip.device` | none | Id of the OBD device that starts and stops the trip. None means any OBD device |
+| `ext.trip.device` | none | Id of the OBD device whose link and engine speed run the trip. None means any OBD device |
 | `ext.trip.publish_position` | `true` | Send the live position to HA as a device tracker |
 | `ext.trip.publish_interval` | `10s` | Time between two positions sent to HA. Minimum 1 s |
 | `ext.trip.keep_files` | `50` | Number of newest trips that stay on the phone. Minimum 1 |
 | `ext.trip.stop_grace` | `30s` | Time the OBD link may stay down before the trip ends |
+| `ext.trip.engine_off_grace` | `3m` | Time without an engine speed above 0 before the trip ends. Needs `rpm` in `obd_keys` |
 | `ext.trip.obd_keys` | speed, rpm, throttle, load, map | Sensor key in the YAML for each OBD column of the CSV |
 | `ext.sensors.enabled` | `false` | Record motion sensors and score road roughness. Runs only during a trip, so `ext.trip.enabled` must be on |
 | `ext.sensors.rate_hz` | `50` | Sample rate of the motion sensors. Range 5 to 100 |
@@ -150,7 +151,14 @@ A diagnostic request is sent only when the fast poll queue is empty, and at most
 
 ## Trip log (P2)
 
-- The trip starts when the OBD link comes up and ends `stop_grace` after it goes down.
+- A trip runs only while the car engine runs. The dongle stays powered with the engine off, so the link alone starts no trip.
+  GPS, motion sensors and upload follow the trip.
+- The trip starts when the OBD link is up and an engine speed above 0 arrives. The sensor key is `obd_keys.rpm`.
+- The trip ends when no engine speed above 0 arrived for `engine_off_grace` (rpm 0 or a silent ECU),
+  or when the link stays down longer than `stop_grace`. The next engine speed above 0 starts a new trip.
+- The rpm sensor must be enabled in the app, or no trip starts.
+  Keep its `update_interval` well below `engine_off_grace`.
+- If `obd_keys` has no `rpm` entry, the link alone runs the trip: it starts when the link comes up.
 - GPS comes from `LocationManager` at 1 Hz (no Play Services). Permission `ACCESS_FINE_LOCATION` must be granted.
   Without it no trip starts, and the live log says so.
 - The service adds the location type to its foreground service at trip start.

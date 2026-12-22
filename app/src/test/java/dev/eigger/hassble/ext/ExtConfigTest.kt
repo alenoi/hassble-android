@@ -81,17 +81,20 @@ class ExtConfigTest {
         assertEquals("rapid", d.carId)
         assertEquals("10s", d.publishInterval)
         assertEquals(50, d.keepFiles)
+        assertEquals("3m", d.engineOffGrace)
         assertEquals("speed", d.obdKeys.getValue("speed"))
 
         val c = parse(
             "ext:\n  trip:\n    enabled: true\n    car_id: rapid\n    device: rapid\n" +
                 "    publish_interval: 5s\n    keep_files: 10\n    stop_grace: 45s\n" +
+                "    engine_off_grace: 5m\n" +
                 "    obd_keys: { speed: vehicle_speed, rpm: rpm }\n" + obdDevice,
         ).ext.trip
         assertTrue(c.enabled)
         assertEquals("rapid", c.device)
         assertEquals(10, c.keepFiles)
         assertEquals("45s", c.stopGrace)
+        assertEquals("5m", c.engineOffGrace)
         assertEquals("vehicle_speed", c.obdKeys.getValue("speed"))
     }
 
