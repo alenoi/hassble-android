@@ -13,7 +13,10 @@ import java.io.IOException
  * (`POST /api/media_source/local_source/upload`). The token must belong to an admin user,
  * and the HA media folder `local` must exist.
  * HA accepts only image, video and audio parts, so the part header says `image/png`.
- * The file keeps its name and its bytes.
+ * The file keeps its name and its bytes. Probe of 2026-12-22 on the HA of the project:
+ * `application/gzip`, `application/octet-stream` and `application/pdf` get HTTP 400,
+ * `image/png` gets 200 for a `.json.gz` file. A second upload of the same name
+ * replaces the file, so a repeated upload is safe (ext/trip/TripUploader.kt).
  */
 class ReportUploader(private val http: OkHttpClient = ConfigLoader.sharedHttpClient) {
     /** Returns null on success, else a short reason. The reason holds no URL and no token. */

@@ -37,6 +37,34 @@ class TripFilesTest {
     }
 
     @Test
+    fun `rotation keeps a trip that waits for its upload`() {
+        val names = listOf(
+            "trip_20261201_080000.csv", "trip_20261201_080000.gpx", "trip_20261201_080000.up",
+            "trip_20261202_080000.csv", "trip_20261202_080000.gpx",
+            "trip_20261203_080000.csv", "trip_20261203_080000.gpx",
+        )
+        assertEquals(
+            listOf("trip_20261202_080000.csv", "trip_20261202_080000.gpx"),
+            TripFiles.filesToDelete(names, keep = 1),
+        )
+        assertEquals("trip_20261201_080000", TripFiles.tripIdOf("trip_20261201_080000.up"))
+        assertEquals("trip_20261201_080000", TripFiles.pendingIdOf("trip_20261201_080000.up"))
+        assertNull(TripFiles.pendingIdOf("trip_20261201_080000.csv"))
+        assertEquals("trip_20261201_080000", TripFiles.csvIdOf("trip_20261201_080000.csv"))
+        assertNull(TripFiles.csvIdOf("segments_trip_20261201_080000.csv"))
+    }
+
+    @Test
+    fun `rotation keeps at most MAX_PENDING queued trips`() {
+        val ids = (1..TripFiles.MAX_PENDING + 5).map { "trip_20260101_%06d".format(it) }
+        val names = ids.flatMap { listOf("$it.csv", "$it.up") }
+        val drop = TripFiles.filesToDelete(names, keep = 1)
+        // The newest MAX_PENDING queued trips stay (this includes the newest trip). The 5 oldest go.
+        assertEquals(5 * 2, drop.size)
+        assertTrue("${ids.first()}.up" in drop)
+    }
+
+    @Test
     fun `rotation never drops the only trip`() {
         assertTrue(TripFiles.filesToDelete(listOf("trip_20261201_080000.csv"), keep = 0).isEmpty())
     }

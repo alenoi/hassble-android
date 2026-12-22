@@ -25,7 +25,17 @@ class RoughnessEstimator(
     highPassHz: Double = 0.5,
     lowPassHz: Double = 20.0,
     private val maxFixGapMs: Long = 5_000L,
+    /** Called for each stretch that closes without a segment. No position is passed. */
+    private val onDropped: (reason: DropReason, lengthM: Double, speedMps: Double) -> Unit = { _, _, _ -> },
 ) {
+    /** Why a stretch of road gives no segment. */
+    enum class DropReason(val text: String) {
+        /** Fixes more than `maxFixGapMs` apart, or time went back. */
+        GAP("fix gap"),
+        TOO_SLOW("too slow"),
+        NO_SAMPLES("no samples"),
+    }
+
     /** One closed stretch of road. Position is the end of the stretch. */
     data class Segment(
         val startMs: Long,
@@ -75,13 +85,13 @@ class RoughnessEstimator(
         val prev = lastFix
         lastFix = fix
         if (prev == null || fix.timeMs <= prev.timeMs || fix.timeMs - prev.timeMs > maxFixGapMs) {
+            if (prev != null && segDistM > 0.0) onDropped(DropReason.GAP, segDistM, averageSpeed(prev.timeMs))
             startSegment(fix)
             return null
         }
         segDistM += distanceM(prev.lat, prev.lon, fix.lat, fix.lon)
         if (segDistM < segmentM) return null
-        val seconds = (fix.timeMs - segStartMs) / 1000.0
-        val speed = if (seconds > 0) segDistM / seconds else 0.0
+        val speed = averageSpeed(fix.timeMs)
         val result = if (speed >= minSpeedMps && count > 0) {
             val rms = sqrt(sumSq / count)
             Segment(
@@ -90,10 +100,17 @@ class RoughnessEstimator(
                 roughIdx = rms / speed.pow(speedExponent),
             )
         } else {
+            onDropped(if (speed < minSpeedMps) DropReason.TOO_SLOW else DropReason.NO_SAMPLES, segDistM, speed)
             null
         }
         startSegment(fix)
         return result
+    }
+
+    /** Speed over the open segment, up to [untilMs], in m/s. */
+    private fun averageSpeed(untilMs: Long): Double {
+        val seconds = (untilMs - segStartMs) / 1000.0
+        return if (seconds > 0) segDistM / seconds else 0.0
     }
 
     private fun startSegment(fix: Fix) {

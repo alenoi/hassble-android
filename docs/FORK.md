@@ -30,6 +30,7 @@ Line numbers are for the P4 state. P3 adds no hook in an upstream file: it works
 | `service/BleGatewayService.kt` | 461 | `ext.onBridgeConnected()` |
 | `service/BleGatewayService.kt` | 622 | P2: `ext.onLinkStatus(status)` starts and stops the trip |
 | `service/BleGatewayService.kt` | 608 | `ext.onConfig(config)` runs on every successful config load (before the `runtime == null` block), so a later reload reaches the controllers |
+| `service/BleGatewayService.kt` | 848 | P5: `ext.onNetworkAvailable()` in the default-network `onAvailable` retries the queued trip uploads |
 | `service/BleGatewayService.kt` | 649 | `ext.obdMetrics` and (P4) `ext.diag` go to `NordicElm327Source` |
 | `service/BleGatewayService.kt` | 668 | P2: `onDecodedValue = ext::onDecodedValue` (BleRuntime parameter) |
 | `service/BleGatewayService.kt` | 779 | `ext.stop()` |
@@ -47,6 +48,8 @@ Line numbers are for the P4 state. P3 adds no hook in an upstream file: it works
 | `net/HaWsClient.kt` | 165, 172, 192 | `reconnectImmediately(delayMs)` and `forceReconnect()`: drop a Connected socket and reconnect after 500 ms. Used on a default-network change |
 | `service/BleGatewayService.kt` | 842 | `registerNetworkCallback` uses `registerDefaultNetworkCallback`, `ext/DefaultNetworkTracker` decides when to call `forceReconnect()` |
 | `net/HaWsClient.kt` | 216, 222 | P4: `restBaseUrl()` and `freshToken()` for the report upload |
+| `ext/sensors/RoughnessEstimator.kt`, `ext/sensors/ImuRecorder.kt` | all | P5: `onDropped` callback, one log line (reason, length, speed, no position) for each closed or dropped segment |
+| `ext/ExtHost.kt` | all | P5: `TripUploader` joins `attach`, `onConfig`, `onBridgeConnected`, `onNetworkAvailable` |
 | `ext/ExtHost.kt` | all | P4: `diag` (`DiagController`) joins `attach`, `onConfig`, `onBridgeConnected`, `onDecodedValue`, `stop` |
 | `ble/NordicBleSources.kt` | 1082 | `ObdTuning.pollCommand` (response count digit) |
 | `ble/NordicBleSources.kt` | 1096, 1219 | `computeIdleWaitMs` has a `maxWaitMs` parameter (default is the upstream 5 s) |
@@ -90,6 +93,8 @@ All keys are optional. A config without them behaves like upstream.
 | `ext.diag.report_dir` | `rapid_reports` | Folder in the HA media source `local`. Letters, digits, `_` and `-` only |
 | `ext.diag.keep_reports` | `20` | Number of newest reports that stay on the phone. Minimum 1 |
 | `ext.diag.report_vin` | `false` | Put the VIN (mode 09 PID 02) into the report. The log never gets it |
+| `ext.upload.enabled` | `true` | P5: send each finished trip to HA (track, roughness segments, done marker). Needs `ext.trip.enabled` to have trips. Any network, mobile data too |
+| `ext.upload.dir` | `rapid_trips` | Folder in the HA media source `local`. Letters, digits, `_` and `-` only |
 | `ext.diag.dids[]` | empty | List of mode 22 DIDs: `header` (default `7E0`), `did` (hex, 2 bytes), `key` (default `did_<hex>`), `name`, `unit`, `formula` (default `a`, bytes after `62 <did>` are `a`, `b`, ...), `accuracy_decimals` |
 
 HA publishing has its own limit: the default `publish.min_interval` is 10 s. Set a lower value on the device to see fast sensors in HA.
@@ -202,3 +207,14 @@ devices:
 
 - The CI debug build is signed with a fresh key on each runner. An update over an older CI build fails with a signature mismatch. Uninstall first.
 - The OAuth redirect `hassble://oauth-callback` is the same in both apps. With both installed, Android can show an app chooser at HA login.
+
+## Trip upload (P5)
+
+`ext/trip/TripUploader.kt` sends each finished trip to the HA media folder `local/<ext.upload.dir>`.
+Files (format v1, `ext/trip/TripExport.kt`):
+
+- `<id>.track.json.gz`: `{v,id,car,start_ms,end_ms,t[],lat[],lon[],spd[],rpm[],thr[]}`. Same-length arrays, missing value is `null`. `spd` is km/h x 10 (integer), `v` is the version only.
+- `<id>.segments.json.gz`: `{v,id,cols[],rows[[...]]}`, columns `t0,t1,lat,lon,len_m,v,rms,peak_g,idx`, speed `v` in km/h x 10.
+- `<id>.done`: `{v,id,files[]}`. Uploaded last, only after both data files went up.
+
+The upload part header is `image/png`: HA refuses other types (probe 2026-12-22). A queued trip has a marker `<id>.up` in the trips folder. Rotation keeps a queued trip (up to 200). A failed try repeats with a doubling wait (30 s to 30 min), at app start, when the HA bridge connects and when a default network appears. Existing trips are queued once at the first start of this version.

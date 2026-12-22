@@ -8,6 +8,7 @@ import dev.eigger.hassble.ext.obd.ObdMetrics
 import dev.eigger.hassble.ext.obd.ObdMetricsPublisher
 import dev.eigger.hassble.ext.sensors.SensorsController
 import dev.eigger.hassble.ext.trip.TripController
+import dev.eigger.hassble.ext.trip.TripUploader
 import dev.eigger.hassble.net.HaWsClient
 import kotlinx.coroutines.CoroutineScope
 
@@ -21,7 +22,8 @@ class ExtHost(context: Context, scope: CoroutineScope, addLocationType: () -> Un
 
     private val obdPublisher = ObdMetricsPublisher(scope, obdMetrics)
     private val sensors = SensorsController(context)
-    private val trip = TripController(context, scope, addLocationType, sensors)
+    private val uploader = TripUploader(context, scope)
+    private val trip = TripController(context, scope, addLocationType, sensors, uploader)
 
     /** The poll loop of NordicElm327Source opens its diagnostic session here. */
     val diag = DiagController(context, scope)
@@ -32,6 +34,7 @@ class ExtHost(context: Context, scope: CoroutineScope, addLocationType: () -> Un
         trip.attach(ws)
         sensors.attach(ws)
         diag.attach(ws)
+        uploader.attach(ws)
     }
 
     /** A config was applied. */
@@ -40,6 +43,7 @@ class ExtHost(context: Context, scope: CoroutineScope, addLocationType: () -> Un
         trip.configure(config)
         sensors.configure(config)
         diag.configure(config)
+        uploader.configure(config)
     }
 
     /** The bridge (re)connected: HA needs the declarations again. */
@@ -48,7 +52,11 @@ class ExtHost(context: Context, scope: CoroutineScope, addLocationType: () -> Un
         trip.redeclare()
         sensors.redeclare()
         diag.redeclare()
+        uploader.kick()
     }
+
+    /** A default network appeared: queued trips may go up now. */
+    fun onNetworkAvailable() = uploader.kick()
 
     /** Link state of any device changed. */
     fun onLinkStatus(status: DeviceLinkStatus) {

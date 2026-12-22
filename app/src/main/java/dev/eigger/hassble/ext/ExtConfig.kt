@@ -13,6 +13,7 @@ data class ExtConfig(
     val trip: ExtTripConfig = ExtTripConfig(),
     val sensors: ExtSensorsConfig = ExtSensorsConfig(),
     val diag: ExtDiagConfig = ExtDiagConfig(),
+    val upload: ExtUploadConfig = ExtUploadConfig(),
 )
 
 /** OBD throughput diagnostics (ext/obd/ObdMetrics.kt). */
@@ -114,4 +115,16 @@ data class ExtDidConfig(
     val formula: String = "a",
     /** Decimals of the HA display. */
     @SerialName("accuracy_decimals") val accuracyDecimals: Int? = null,
+)
+
+/**
+ * Upload of each finished trip to the HA media source (ext/trip/TripUploader.kt).
+ * It works with `ext.trip.enabled`. The files hold the full track, with positions.
+ * The upload goes over any network, mobile data too.
+ */
+@Serializable
+data class ExtUploadConfig(
+    val enabled: Boolean = true,
+    /** Folder in the HA media source `local`. The trip files go there. */
+    val dir: String = "rapid_trips",
 )

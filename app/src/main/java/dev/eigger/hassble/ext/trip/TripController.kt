@@ -28,6 +28,8 @@ class TripController(
     private val addLocationType: () -> Unit,
     /** Motion sensors of the trip (ext/sensors). Started and stopped with the trip. */
     private val sensors: SensorsController,
+    /** Sends each finished trip to HA (ext/trip). */
+    private val uploader: TripUploader,
 ) {
     private var cfg = ExtTripConfig()
     private var tripDevices: Set<String> = emptySet()
@@ -111,6 +113,7 @@ class TripController(
             val dir = r.tripDir
             val id = r.tripId
             if (dir != null && id != null) sensors.start(dir, id)
+            uploader.onTripStarted(id.orEmpty())
         }
     }
 
@@ -118,8 +121,10 @@ class TripController(
         val r = recorder ?: return
         recorder = null
         obd = null
+        val id = r.tripId
         sensors.stop()
         r.stop()
+        uploader.onTripEnded(id) // FORK: after the files are closed
         clearTracker()
     }
 
