@@ -48,6 +48,9 @@ Line numbers are for the P4 state. P3 adds no hook in an upstream file: it works
 | `net/HaWsClient.kt` | 165, 172, 192 | `reconnectImmediately(delayMs)` and `forceReconnect()`: drop a Connected socket and reconnect after 500 ms. Used on a default-network change |
 | `service/BleGatewayService.kt` | 842 | `registerNetworkCallback` uses `registerDefaultNetworkCallback`, `ext/DefaultNetworkTracker` decides when to call `forceReconnect()` |
 | `net/HaWsClient.kt` | 216, 222 | P4: `restBaseUrl()` and `freshToken()` for the report upload |
+| `ui/MainActivity.kt` | 1774, 1848, 2091 | P6: `DeviceConfigCard(extExpected = ...)` and `ExtSensorsSection` under the template sensors |
+| `app/src/main/res/values/strings.xml`, `values-ko/strings.xml` | 86 | P6: `ext_sensors_title` and `ext_gps_*` |
+| `ext/ExtHost.kt` | all | P6: `stop` clears `ExtEntityStore` |
 | `ext/sensors/RoughnessEstimator.kt`, `ext/sensors/ImuRecorder.kt` | all | P5: `onDropped` callback, one log line (reason, length, speed, no position) for each closed or dropped segment |
 | `ext/ExtHost.kt` | all | P5: `TripUploader` joins `attach`, `onConfig`, `onBridgeConnected`, `onNetworkAvailable` |
 | `ext/ExtHost.kt` | all | P4: `diag` (`DiagController`) joins `attach`, `onConfig`, `onBridgeConnected`, `onDecodedValue`, `stop` |
@@ -72,17 +75,19 @@ All keys are optional. A config without them behaves like upstream.
 | `ext.obd.metrics_interval` | `10s` | Time between two publications. Minimum 10 s |
 | `ext.trip.enabled` | `false` | Record trips. Off by default |
 | `ext.trip.car_id` | `rapid` | Id of the car. Names the HA device and the entity `<car_id>_position` |
-| `ext.trip.device` | none | Id of the OBD device that starts and stops the trip. None means any OBD device |
+| `ext.trip.device` | none | Id of the OBD device whose link and engine speed run the trip. None means any OBD device |
 | `ext.trip.publish_position` | `true` | Send the live position to HA as a device tracker |
 | `ext.trip.publish_interval` | `10s` | Time between two positions sent to HA. Minimum 1 s |
 | `ext.trip.keep_files` | `50` | Number of newest trips that stay on the phone. Minimum 1 |
 | `ext.trip.stop_grace` | `30s` | Time the OBD link may stay down before the trip ends |
+| `ext.trip.engine_off_grace` | `3m` | Time without an engine speed above 0 before the trip ends. Needs `rpm` in `obd_keys` |
 | `ext.trip.obd_keys` | speed, rpm, throttle, load, map | Sensor key in the YAML for each OBD column of the CSV |
 | `ext.sensors.enabled` | `false` | Record motion sensors and score road roughness. Runs only during a trip, so `ext.trip.enabled` must be on |
 | `ext.sensors.rate_hz` | `50` | Sample rate of the motion sensors. Range 5 to 100 |
 | `ext.sensors.segment_m` | `100` | Length of one road segment in metres |
 | `ext.sensors.min_speed_kmh` | `15` | Segments slower than this are skipped |
 | `ext.sensors.speed_exponent` | `1.0` | Score is `rms / speed^k` (speed in m/s) |
+| `ext.sensors.accel_publish_interval` | `1s` | P6: time between two car acceleration values. Minimum 1 s |
 | `ext.diag.enabled` | `false` | Turn on the diagnostics (P4). Off by default |
 | `ext.diag.device` | none | Id of the OBD device that gets the diagnostics. None means every OBD device |
 | `ext.diag.discover_pids` | `true` | Read the mode 01 support bitmaps and publish each supported PID that is not polled fast |
@@ -146,7 +151,14 @@ A diagnostic request is sent only when the fast poll queue is empty, and at most
 
 ## Trip log (P2)
 
-- The trip starts when the OBD link comes up and ends `stop_grace` after it goes down.
+- A trip runs only while the car engine runs. The dongle stays powered with the engine off, so the link alone starts no trip.
+  GPS, motion sensors and upload follow the trip.
+- The trip starts when the OBD link is up and an engine speed above 0 arrives. The sensor key is `obd_keys.rpm`.
+- The trip ends when no engine speed above 0 arrived for `engine_off_grace` (rpm 0 or a silent ECU),
+  or when the link stays down longer than `stop_grace`. The next engine speed above 0 starts a new trip.
+- The rpm sensor must be enabled in the app, or no trip starts.
+  Keep its `update_interval` well below `engine_off_grace`.
+- If `obd_keys` has no `rpm` entry, the link alone runs the trip: it starts when the link comes up.
 - GPS comes from `LocationManager` at 1 Hz (no Play Services). Permission `ACCESS_FINE_LOCATION` must be granted.
   Without it no trip starts, and the live log says so.
 - The service adds the location type to its foreground service at trip start.
@@ -177,6 +189,29 @@ A diagnostic request is sent only when the fast poll queue is empty, and at most
 - Both files rotate with their trip (`keep_files`). Sensor values never go to the log.
 - Limits: the phone must stay fixed in the car, not in a hand. The first segment of a trip includes the filter warm-up.
   The score has no unit. Compare it only between trips with the same phone and the same mount.
+
+## Car acceleration (P6)
+
+- With `ext.sensors.enabled`, the trip also publishes two entities on the car device (state class `measurement`, `m/s²`).
+  HA has no device class for acceleration, so there is none.
+  - `<car_id>_accel_long` "Longitudinal acceleration": positive when the car speeds up.
+  - `<car_id>_accel_lat` "Lateral acceleration": positive when the acceleration points to the right of the car (a right turn).
+- The rotation vector turns the linear acceleration into east and north. The declination from the GPS fix corrects magnetic north.
+  The GPS course splits the vector into the two directions. Each value is the mean of one `accel_publish_interval`.
+- Only a fix with a course at 3 m/s or faster sets the direction. It holds for 10 s. After that there are no values.
+- Without a linear acceleration sensor the app uses accelerometer minus gravity. Without both, the live log says so once.
+- Limits: the phone must stay fixed in the car. The values are not in the trip files. A compass error turns part of one value into the other.
+
+## Extra sensors on the device card (P6)
+
+- The card of an OBD device has a collapsed, read-only section "Extra sensors (n)": GPS state, acceleration, road roughness,
+  knock, misfire, the other DIDs, discovered PIDs and fault codes. The throughput counters and the clear button are not in it.
+- The config promises the rows, with `–` until a value arrives. A discovered PID appears when the car reports it.
+  A DID counts as knock or misfire when its key or name has that word.
+- The GPS, acceleration and roughness rows go to the card of `ext.trip.device`. If it is not set, they go to the card of
+  `ext.diag.device`. If that is not set either, every OBD card has them.
+- The GPS row shows the state with accuracy or speed, never a position.
+- The values come from `ext/ExtEntityStore.kt` (memory only). They also show while HA is offline. A stopped service shows no values.
 
 ## Sample
 

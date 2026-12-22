@@ -81,17 +81,20 @@ class ExtConfigTest {
         assertEquals("rapid", d.carId)
         assertEquals("10s", d.publishInterval)
         assertEquals(50, d.keepFiles)
+        assertEquals("3m", d.engineOffGrace)
         assertEquals("speed", d.obdKeys.getValue("speed"))
 
         val c = parse(
             "ext:\n  trip:\n    enabled: true\n    car_id: rapid\n    device: rapid\n" +
                 "    publish_interval: 5s\n    keep_files: 10\n    stop_grace: 45s\n" +
+                "    engine_off_grace: 5m\n" +
                 "    obd_keys: { speed: vehicle_speed, rpm: rpm }\n" + obdDevice,
         ).ext.trip
         assertTrue(c.enabled)
         assertEquals("rapid", c.device)
         assertEquals(10, c.keepFiles)
         assertEquals("45s", c.stopGrace)
+        assertEquals("5m", c.engineOffGrace)
         assertEquals("vehicle_speed", c.obdKeys.getValue("speed"))
     }
 
@@ -103,16 +106,18 @@ class ExtConfigTest {
         assertEquals(100.0, d.segmentM, 0.0)
         assertEquals(15.0, d.minSpeedKmh, 0.0)
         assertEquals(1.0, d.speedExponent, 0.0)
+        assertEquals("1s", d.accelPublishInterval)
 
         val c = parse(
             "ext:\n  sensors:\n    enabled: true\n    rate_hz: 25\n    segment_m: 50\n" +
-                "    min_speed_kmh: 20\n    speed_exponent: 1.5\n" + obdDevice,
+                "    min_speed_kmh: 20\n    speed_exponent: 1.5\n    accel_publish_interval: 2s\n" + obdDevice,
         ).ext.sensors
         assertTrue(c.enabled)
         assertEquals(25, c.rateHz)
         assertEquals(50.0, c.segmentM, 0.0)
         assertEquals(20.0, c.minSpeedKmh, 0.0)
         assertEquals(1.5, c.speedExponent, 0.0)
+        assertEquals("2s", c.accelPublishInterval)
     }
 
     @Test

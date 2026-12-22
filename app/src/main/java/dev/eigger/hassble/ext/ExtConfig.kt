@@ -31,7 +31,7 @@ data class ExtTripConfig(
     val enabled: Boolean = false,
     /** Id of the car. It names the HA device and the position entity. */
     @SerialName("car_id") val carId: String = "rapid",
-    /** Id of the OBD device that starts and stops the trip. Null means any OBD device. */
+    /** Id of the OBD device whose link and engine speed run the trip. Null means any OBD device. */
     val device: String? = null,
     /** Time between two positions sent to HA. Values below 1 s are raised to 1 s. */
     @SerialName("publish_interval") val publishInterval: String = "10s",
@@ -41,6 +41,8 @@ data class ExtTripConfig(
     @SerialName("keep_files") val keepFiles: Int = 50,
     /** Time the OBD link may stay down before the trip ends. */
     @SerialName("stop_grace") val stopGrace: String = "30s",
+    /** Time without an engine speed above 0 before the trip ends. Needs `rpm` in [obdKeys]. */
+    @SerialName("engine_off_grace") val engineOffGrace: String = "3m",
     /** Sensor key in the YAML for each OBD column of the CSV. */
     @SerialName("obd_keys") val obdKeys: Map<String, String> = DEFAULT_OBD_KEYS,
 ) {
@@ -70,6 +72,8 @@ data class ExtSensorsConfig(
     @SerialName("min_speed_kmh") val minSpeedKmh: Double = 15.0,
     /** Score = rms / speed^k, with speed in m/s. */
     @SerialName("speed_exponent") val speedExponent: Double = 1.0,
+    /** Time between two longitudinal and lateral acceleration values. Values below 1 s are raised to 1 s. */
+    @SerialName("accel_publish_interval") val accelPublishInterval: String = "1s",
 )
 
 /**

@@ -14,8 +14,8 @@ android {
         applicationId = "dev.alenoi.harapidble"
         minSdk = 26
         targetSdk = 35
-        versionCode = 92
-        versionName = "1.8.10"
+        versionCode = 94
+        versionName = "1.9.1"
     }
 
     signingConfigs {
