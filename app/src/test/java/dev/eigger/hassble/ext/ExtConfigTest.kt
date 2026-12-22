@@ -116,6 +116,17 @@ class ExtConfigTest {
     }
 
     @Test
+    fun `upload block is on by default and parses`() {
+        val d = parse(obdDevice).ext.upload
+        assertTrue(d.enabled)
+        assertEquals("rapid_trips", d.dir)
+
+        val c = parse("ext:\n  upload:\n    enabled: false\n    dir: my_trips\n" + obdDevice).ext.upload
+        assertFalse(c.enabled)
+        assertEquals("my_trips", c.dir)
+    }
+
+    @Test
     fun `diag block is off by default and parses with DIDs`() {
         val d = parse(obdDevice).ext.diag
         assertFalse(d.enabled)

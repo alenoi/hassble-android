@@ -122,6 +122,26 @@ class RoughnessEstimatorTest {
     }
 
     @Test
+    fun `a dropped stretch is reported with its reason, length and speed`() {
+        val drops = mutableListOf<Triple<RoughnessEstimator.DropReason, Double, Double>>()
+        val est = RoughnessEstimator { reason, len, speed -> drops += Triple(reason, len, speed) }
+        // 3 m/s is below the limit: the stretch closes after 100 m without a segment.
+        assertTrue(drive(amp = 1.0, speedMps = 3.0, seconds = 40, est = est).isEmpty())
+        assertEquals(RoughnessEstimator.DropReason.TOO_SLOW, drops.first().first)
+        assertTrue(drops.first().second >= 100.0)
+        assertEquals(3.0, drops.first().third, 0.2)
+
+        drops.clear()
+        val gapEst = RoughnessEstimator { reason, len, speed -> drops += Triple(reason, len, speed) }
+        val a = Fix(0, 47.5, 19.0, null, null, null, null)
+        gapEst.onFix(a)
+        gapEst.onFix(a.copy(timeMs = 1_000, lat = 47.5 + 20 / metresPerDegLat))
+        gapEst.onFix(a.copy(timeMs = 30_000, lat = 47.5 + 60 / metresPerDegLat))
+        assertEquals(RoughnessEstimator.DropReason.GAP, drops.single().first)
+        assertEquals(20.0, drops.single().second, 1.0)
+    }
+
+    @Test
     fun `a gap in the GPS restarts the segment`() {
         val est = RoughnessEstimator()
         val a = Fix(0, 47.5, 19.0, null, null, null, null)

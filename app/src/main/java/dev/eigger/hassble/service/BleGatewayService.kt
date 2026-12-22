@@ -845,6 +845,7 @@ class BleGatewayService : Service() {
         val cb = object : android.net.ConnectivityManager.NetworkCallback() {
             override fun onAvailable(network: android.net.Network) {
                 if (tracker.onAvailable(network)) ws?.forceReconnect()
+                ext.onNetworkAvailable() // FORK: queued trip uploads may go now
             }
 
             override fun onLost(network: android.net.Network) {

@@ -10,6 +10,7 @@ import android.os.HandlerThread
 import android.os.SystemClock
 import dev.eigger.hassble.ext.ExtSensorsConfig
 import dev.eigger.hassble.ext.trip.Fix
+import dev.eigger.hassble.ext.trip.TripCsv
 import dev.eigger.hassble.service.LiveEventLogger
 import dev.eigger.hassble.service.LogType
 import java.io.File
@@ -33,6 +34,9 @@ class ImuRecorder(
         segmentM = cfg.segmentM,
         minSpeedMps = cfg.minSpeedKmh / 3.6,
         speedExponent = cfg.speedExponent,
+        onDropped = { reason, lengthM, speedMps ->
+            LiveEventLogger.log(LogType.LINK, "imu: segment dropped (${reason.text}), ${fmt(lengthM)} m, ${fmt(speedMps)} m/s")
+        },
     )
     private var thread: HandlerThread? = null
     private var manager: SensorManager? = null
@@ -98,6 +102,8 @@ class ImuRecorder(
     fun onFix(fix: Fix) {
         val seg = synchronized(estimator) { estimator.onFix(fix) } ?: return
         segments?.write(SensorCsv.segmentRow(seg))
+        // Length and speed only: the log never gets a position.
+        LiveEventLogger.log(LogType.LINK, "imu: segment closed, ${fmt(seg.lengthM)} m, ${fmt(seg.speedMps)} m/s")
         onSegment(seg)
     }
 
@@ -122,6 +128,8 @@ class ImuRecorder(
         imu?.write(SensorCsv.imuRow(tMs, a, linear, gravity, azWorld))
         synchronized(estimator) { estimator.onSample(tMs, azWorld) }
     }
+
+    private fun fmt(v: Double) = TripCsv.num(v, 1)
 
     private companion object {
         /** Longest time the hardware may hold events before it delivers them. */
